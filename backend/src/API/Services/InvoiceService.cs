@@ -4,9 +4,6 @@ namespace API.Services;
 
 public class InvoiceService : IInvoiceService
 {
-    private const decimal ServiceChargeRate = 0.05m;
-    private const decimal VatRate = 0.10m;
-
     private static readonly ITableConcurrencyLock DefaultTableLock = new TableConcurrencyLock();
 
     private readonly IApplicationDbContext _context;
@@ -93,11 +90,7 @@ public class InvoiceService : IInvoiceService
             .ToList();
 
         var subtotal = CalculateBillableSubtotal(order);
-        var serviceCharge = Math.Round(subtotal * ServiceChargeRate, 0, MidpointRounding.AwayFromZero);
-        var vatAmount = Math.Round((subtotal + serviceCharge) * VatRate, 0, MidpointRounding.AwayFromZero);
-
-        var deductedDeposit = ResolvePaidDepositAmount(order);
-        var finalAmount = Math.Max(0m, (subtotal + serviceCharge + vatAmount) - deductedDeposit);
+        var amounts = InvoiceAmounts.Calculate(subtotal, ResolvePaidDepositAmount(order));
 
         var tastingMenuNames = order.OrderItems
             .Where(oi => oi.TastingMenuId.HasValue && oi.TastingMenu != null)
@@ -135,7 +128,7 @@ public class InvoiceService : IInvoiceService
             })
             .ToList();
 
-        var vietQrUrl = BuildVietQrUrl(order.Id, order.Table?.TableNumber ?? "BAN", finalAmount);
+        var vietQrUrl = BuildVietQrUrl(order.Id, order.Table?.TableNumber ?? "BAN", amounts.TotalAmount);
         var guestCount = order.Reservation?.PartySize
             ?? order.OrderItems.Where(oi => oi.TastingMenuId != null).Select(oi => (int?)oi.Quantity).FirstOrDefault()
             ?? 2;
@@ -146,10 +139,10 @@ public class InvoiceService : IInvoiceService
             order.Table?.TableNumber ?? "N/A",
             displayItems,
             subtotal,
-            serviceCharge,
-            vatAmount,
-            deductedDeposit,
-            finalAmount,
+            amounts.ServiceCharge,
+            amounts.VatAmount,
+            amounts.DeductedDeposit,
+            amounts.TotalAmount,
             HasUnservedItems: unservedKitchenItems.Count > 0,
             UnservedItemCount: unservedKitchenItems.Count,
             VietQrUrl: vietQrUrl,
@@ -253,9 +246,7 @@ public class InvoiceService : IInvoiceService
             throw new InvalidOperationException("Đơn hàng chưa có món ăn nào đã phục vụ hợp lệ để xuất hóa đơn.");
 
         var subtotal = servedItems.Sum(oi => oi.Quantity * oi.UnitPrice);
-        var serviceCharge = Math.Round(subtotal * ServiceChargeRate, 0, MidpointRounding.AwayFromZero);
-        var vatAmount = Math.Round((subtotal + serviceCharge) * VatRate, 0, MidpointRounding.AwayFromZero);
-        var deductedDeposit = ResolvePaidDepositAmount(order);
+        var amounts = InvoiceAmounts.Calculate(subtotal, ResolvePaidDepositAmount(order));
 
         var settleById = await ResolveSettlingStaffIdAsync(dto.StaffId, order.CreateById, ct);
         var now = DateTime.UtcNow;
@@ -266,9 +257,9 @@ public class InvoiceService : IInvoiceService
             OrderId = order.Id,
             SettleById = settleById,
             Subtotal = subtotal,
-            ServiceCharge = serviceCharge,
-            VatAmount = vatAmount,
-            DeductedDeposit = deductedDeposit,
+            ServiceCharge = amounts.ServiceCharge,
+            VatAmount = amounts.VatAmount,
+            DeductedDeposit = amounts.DeductedDeposit,
             PaymentMethod = dto.PaymentMethod,
             IsPaid = true,
             CreatedAt = now
@@ -360,7 +351,6 @@ public class InvoiceService : IInvoiceService
 
     private static InvoiceDto MapInvoiceDto(Invoice invoice)
     {
-        var finalTotal = Math.Max(0m, (invoice.Subtotal + invoice.ServiceCharge + invoice.VatAmount) - invoice.DeductedDeposit);
         var order = invoice.Order;
         var guestCount = order?.Reservation?.PartySize
             ?? order?.OrderItems.Where(oi => oi.TastingMenuId != null).Select(oi => (int?)oi.Quantity).FirstOrDefault()
@@ -412,7 +402,7 @@ public class InvoiceService : IInvoiceService
             invoice.ServiceCharge,
             invoice.VatAmount,
             invoice.DeductedDeposit,
-            finalTotal,
+            invoice.TotalAmount,
             invoice.PaymentMethod,
             invoice.CreatedAt,
             order?.TableId ?? Guid.Empty,

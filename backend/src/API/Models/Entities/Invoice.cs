@@ -15,7 +15,7 @@ public class Invoice : BaseEntity, IHasCreatedAt
     public decimal ServiceCharge { get; set; }
     public decimal VatAmount { get; set; }
     public decimal DeductedDeposit { get; set; }
-    public decimal TotalAmount => Math.Max(0m, Subtotal + ServiceCharge + VatAmount - DeductedDeposit);
+    public decimal TotalAmount => new InvoiceAmounts(Subtotal, ServiceCharge, VatAmount, DeductedDeposit).TotalAmount;
 
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Cash;
     public bool IsPaid { get; set; } = false;
