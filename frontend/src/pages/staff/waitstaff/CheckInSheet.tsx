@@ -311,10 +311,12 @@ export function ReservedCheckInPanel({
             )}
           </dl>
 
-          {matchedReservation.partySize > table.capacity && (
+          {matchedReservation.partySize >
+            (matchedReservation.combinedCapacity ?? table.capacity) && (
             <div className="pt-2 border-t border-line text-xs font-medium text-warning">
-              Đoàn {matchedReservation.partySize} khách, bàn {table.tableNumber}{' '}
-              chỉ có {table.capacity} ghế.
+              Đoàn {matchedReservation.partySize} khách, bàn{' '}
+              {matchedReservation.tableNumber || table.tableNumber} chỉ có{' '}
+              {matchedReservation.combinedCapacity ?? table.capacity} ghế.
             </div>
           )}
           {matchedReservation.preOrderedTastingMenuName && (

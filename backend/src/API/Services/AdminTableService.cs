@@ -125,7 +125,8 @@ public class AdminTableService : IAdminTableService
             }
 
             var hasActiveWork = await _context.Reservations
-                    .AnyAsync(r => r.TableId == id && (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed), ct)
+                    .AnyAsync(r => (r.TableId == id || r.ReservationTables.Any(rt => rt.TableId == id)) &&
+                                   (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed), ct)
                 || await _context.Orders
                     .AnyAsync(o => o.TableId == id && o.Status == OrderStatus.Processing, ct);
 
@@ -135,10 +136,22 @@ public class AdminTableService : IAdminTableService
 
         if (dto.Capacity < table.Capacity)
         {
-            var exceedsNewCapacity = await _context.Reservations
-                .AnyAsync(r => r.TableId == id &&
-                               (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed) &&
-                               r.PartySize > dto.Capacity, ct);
+            var activeReservationsForTable = await _context.Reservations
+                .Include(r => r.Table)
+                .Include(r => r.ReservationTables)
+                    .ThenInclude(rt => rt.Table)
+                .Where(r => (r.TableId == id || r.ReservationTables.Any(rt => rt.TableId == id)) &&
+                            (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed))
+                .ToListAsync(ct);
+
+            var exceedsNewCapacity = activeReservationsForTable.Any(r =>
+            {
+                var assigned = r.GetAssignedTables();
+                var newTotalCapacity = assigned.Count == 0
+                    ? dto.Capacity
+                    : assigned.Sum(t => t.Id == id ? dto.Capacity : t.Capacity);
+                return r.PartySize > newTotalCapacity;
+            });
 
             if (exceedsNewCapacity)
                 throw new InvalidOperationException($"Không thể giảm sức chứa bàn {table.TableNumber} xuống {dto.Capacity} do đang có lịch đặt trước với số khách lớn hơn.");
@@ -176,7 +189,8 @@ public class AdminTableService : IAdminTableService
         }
 
         var hasActiveReservationOrOrder = await _context.Reservations
-                .AnyAsync(r => r.TableId == id && (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed), ct)
+                .AnyAsync(r => (r.TableId == id || r.ReservationTables.Any(rt => rt.TableId == id)) &&
+                               (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed), ct)
             || await _context.Orders
                 .AnyAsync(o => o.TableId == id && o.Status == OrderStatus.Processing, ct);
 
@@ -184,7 +198,7 @@ public class AdminTableService : IAdminTableService
             throw new InvalidOperationException($"Bàn {table.TableNumber} đang có đơn đặt bàn hoặc đơn phục vụ chưa đóng, không thể xóa.");
 
         // If historical completed orders/reservations exist, soft-deactivate to preserve foreign-key audit history; otherwise remove cleanly
-        var hasHistory = await _context.Reservations.AnyAsync(r => r.TableId == id, ct)
+        var hasHistory = await _context.Reservations.AnyAsync(r => r.TableId == id || r.ReservationTables.Any(rt => rt.TableId == id), ct)
             || await _context.Orders.AnyAsync(o => o.TableId == id, ct);
 
         if (hasHistory)

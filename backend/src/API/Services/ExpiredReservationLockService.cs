@@ -30,6 +30,8 @@ public class ExpiredReservationLockService : IExpiredReservationLockService
 
         var expiredReservations = await _context.Reservations
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .Where(r => r.Status == ReservationStatus.Pending && r.CreatedAt <= cutoff)
             .ToListAsync(ct);
@@ -37,7 +39,10 @@ public class ExpiredReservationLockService : IExpiredReservationLockService
         if (expiredReservations.Count == 0)
             return 0;
 
-        var tableIds = expiredReservations.Select(r => r.TableId).Distinct().ToList();
+        var tableIds = expiredReservations
+            .SelectMany(r => r.GetAssignedTableIds())
+            .Distinct()
+            .ToList();
         await using var lockHandle = await _tableLock.AcquireManyAsync(tableIds, ct);
 
         var activeExpired = expiredReservations
@@ -62,10 +67,12 @@ public class ExpiredReservationLockService : IExpiredReservationLockService
                 reservation.Deposit.RefundAmount = 0m;
             }
 
-            if (reservation.Table != null &&
-                (reservation.Table.Status == TableStatus.LockedForPayment || reservation.Table.Status == TableStatus.Reserved))
+            foreach (var t in reservation.GetAssignedTables())
             {
-                affectedTables.TryAdd(reservation.Table.Id, reservation.Table);
+                if (t.Status == TableStatus.LockedForPayment || t.Status == TableStatus.Reserved)
+                {
+                    affectedTables.TryAdd(t.Id, t);
+                }
             }
         }
 

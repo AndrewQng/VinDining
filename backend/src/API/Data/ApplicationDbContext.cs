@@ -16,6 +16,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<MenuItem> MenuItems => Set<MenuItem>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<ReservationTable> ReservationTables => Set<ReservationTable>();
     public DbSet<Deposit> Deposits => Set<Deposit>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();

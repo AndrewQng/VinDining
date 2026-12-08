@@ -9,6 +9,7 @@ public class ReservationService : IReservationService
     private const decimal PerGuestStandardDeposit = 500_000m;
     private const decimal SetMenuDepositRate = 0.30m;
     internal const int LockDurationMinutes = 17;
+    internal const int MaxTablesPerReservation = 4;
     private const double FreeCancellationThresholdHours = 4.0;
     private const int NoShowGraceMinutes = 15;
     internal const string UnpaidCancellationMarker = ReservationGuestStatus.UnpaidCancellationMarker;
@@ -47,34 +48,75 @@ public class ReservationService : IReservationService
         if (dto.ReservationTime < now.AddMinutes(-5))
             throw new InvalidOperationException("Thời gian đặt bàn không được nằm trong quá khứ.");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(dto.TableId, ct);
+        var requestedTableIds = ResolveRequestedTableIds(dto);
+        if (requestedTableIds.Count == 0)
+            throw new ArgumentException("Vui lòng chọn ít nhất một bàn để đặt.");
+        if (requestedTableIds.Count > MaxTablesPerReservation)
+            throw new InvalidOperationException($"Mỗi đơn đặt trực tuyến hỗ trợ tối đa {MaxTablesPerReservation} bàn. Với đoàn lớn hơn, vui lòng liên hệ trực tiếp nhà hàng.");
+        if (requestedTableIds.Count > dto.PartySize)
+            throw new InvalidOperationException("Số bàn được chọn không được vượt quá số lượng khách.");
 
-        var table = await _context.Tables.FirstOrDefaultAsync(t => t.Id == dto.TableId, ct);
-        if (table == null)
-            throw new KeyNotFoundException($"Không tìm thấy bàn với mã {dto.TableId}.");
+        await using var lockHandle = await _tableLock.AcquireManyAsync(requestedTableIds, ct);
 
-        if (!table.IsActive)
-            throw new InvalidOperationException($"Bàn {table.TableNumber} hiện đang ngưng phục vụ.");
-
-        if (table.Capacity < dto.PartySize)
-            throw new InvalidOperationException($"Sức chứa của bàn {table.TableNumber} ({table.Capacity} người) nhỏ hơn số lượng khách ({dto.PartySize} người).");
-
-        if (table.Status == TableStatus.Cleaning && dto.ReservationTime < now.AddMinutes(60))
-            throw new InvalidOperationException($"Bàn {table.TableNumber} đang dọn dẹp, không thể đặt lúc này.");
-
-        if (table.Status == TableStatus.Occupied && dto.ReservationTime < now.AddMinutes(120))
-            throw new ConflictException($"Bàn {table.TableNumber} hiện đang phục vụ khách, vui lòng chọn bàn hoặc khung giờ khác.");
-
-        // Sweep any stale Pending locks (>17 minutes) on this table before checking slot conflicts
-        var lockCutoff = now.AddMinutes(-LockDurationMinutes);
-        var stalePendingOnTable = await _context.Reservations
-            .Include(r => r.Deposit)
-            .Where(r => r.TableId == table.Id && r.Status == ReservationStatus.Pending && r.CreatedAt <= lockCutoff)
+        var loadedTables = await _context.Tables
+            .Where(t => requestedTableIds.Contains(t.Id))
             .ToListAsync(ct);
 
-        if (stalePendingOnTable.Count > 0)
+        var tableById = loadedTables.ToDictionary(t => t.Id);
+        foreach (var reqId in requestedTableIds)
         {
-            foreach (var stale in stalePendingOnTable)
+            if (!tableById.ContainsKey(reqId))
+                throw new KeyNotFoundException($"Không tìm thấy bàn với mã {reqId}.");
+        }
+
+        var selectedTables = requestedTableIds.Select(id => tableById[id]).ToList();
+        var primaryTable = selectedTables[0];
+
+        foreach (var t in selectedTables)
+        {
+            if (!t.IsActive)
+                throw new InvalidOperationException($"Bàn {t.TableNumber} hiện đang ngưng phục vụ.");
+        }
+
+        if (selectedTables.Select(t => t.Zone).Distinct().Count() > 1)
+            throw new InvalidOperationException("Các bàn trong cùng một đơn đặt phải thuộc cùng một khu vực.");
+
+        var totalCapacity = selectedTables.Sum(t => t.Capacity);
+        if (totalCapacity < dto.PartySize)
+        {
+            var tableLabel = string.Join(" + ", selectedTables.Select(t => t.TableNumber));
+            throw new InvalidOperationException(selectedTables.Count == 1
+                ? $"Sức chứa của bàn {primaryTable.TableNumber} ({primaryTable.Capacity} người) nhỏ hơn số lượng khách ({dto.PartySize} người)."
+                : $"Tổng sức chứa của các bàn {tableLabel} ({totalCapacity} người) nhỏ hơn số lượng khách ({dto.PartySize} người).");
+        }
+
+        foreach (var t in selectedTables)
+        {
+            if (t.Status == TableStatus.Cleaning && dto.ReservationTime < now.AddMinutes(60))
+                throw new InvalidOperationException($"Bàn {t.TableNumber} đang dọn dẹp, không thể đặt lúc này.");
+
+            if (t.Status == TableStatus.Occupied && dto.ReservationTime < now.AddMinutes(120))
+                throw new ConflictException($"Bàn {t.TableNumber} hiện đang phục vụ khách, vui lòng chọn bàn hoặc khung giờ khác.");
+        }
+
+        // Sweep any stale Pending locks (>17 minutes) on these tables before checking slot conflicts
+        var lockCutoff = now.AddMinutes(-LockDurationMinutes);
+        var requestedIdSet = requestedTableIds.ToHashSet();
+        var stalePendingOnTables = await _context.Reservations
+            .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
+            .Include(r => r.Deposit)
+            .Where(r => r.Status == ReservationStatus.Pending &&
+                        r.CreatedAt <= lockCutoff &&
+                        (requestedIdSet.Contains(r.TableId) ||
+                         r.ReservationTables.Any(rt => requestedIdSet.Contains(rt.TableId))))
+            .ToListAsync(ct);
+
+        if (stalePendingOnTables.Count > 0)
+        {
+            var staleIds = stalePendingOnTables.Select(s => s.Id).ToHashSet();
+            foreach (var stale in stalePendingOnTables)
             {
                 stale.Status = ReservationStatus.Cancelled;
                 stale.CancelledAt = now;
@@ -86,27 +128,39 @@ public class ReservationService : IReservationService
                 }
             }
 
-            if (table.Status == TableStatus.LockedForPayment)
+            foreach (var t in selectedTables.Where(t => t.Status == TableStatus.LockedForPayment))
             {
-                var staleIds = stalePendingOnTable.Select(s => s.Id).ToHashSet();
-                table.Status = await ResolveSafeTableStatusAfterReleaseAsync(_context, table, staleIds, now, ct);
+                t.Status = await ResolveSafeTableStatusAfterReleaseAsync(_context, t, staleIds, now, ct);
             }
         }
 
         var requestedStart = dto.ReservationTime;
         var requestedEnd = dto.ReservationTime.AddMinutes(120);
-        var staleExcludedIds = stalePendingOnTable.Select(s => s.Id).ToHashSet();
+        var staleExcludedIds = stalePendingOnTables.Select(s => s.Id).ToHashSet();
 
-        var hasConflict = await _context.Reservations
-            .AnyAsync(r => r.TableId == table.Id &&
-                           !staleExcludedIds.Contains(r.Id) &&
-                           (r.Status == ReservationStatus.Confirmed ||
-                            (r.Status == ReservationStatus.Pending && r.CreatedAt > lockCutoff)) &&
-                           r.ReservationTime < requestedEnd &&
-                           r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > requestedStart, ct);
+        var conflictingReservations = await _context.Reservations
+            .Include(r => r.ReservationTables)
+            .Where(r => !staleExcludedIds.Contains(r.Id) &&
+                        (requestedIdSet.Contains(r.TableId) ||
+                         r.ReservationTables.Any(rt => requestedIdSet.Contains(rt.TableId))) &&
+                        (r.Status == ReservationStatus.Confirmed ||
+                         (r.Status == ReservationStatus.Pending && r.CreatedAt > lockCutoff)) &&
+                        r.ReservationTime < requestedEnd &&
+                        r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > requestedStart)
+            .ToListAsync(ct);
 
-        if (hasConflict)
-            throw new ConflictException($"Bàn {table.TableNumber} đã có khách giữ chỗ hoặc đặt trước trong khung giờ này.");
+        if (conflictingReservations.Count > 0)
+        {
+            var busyIds = conflictingReservations
+                .SelectMany(r => r.GetAssignedTableIds())
+                .ToHashSet();
+            var busyNames = selectedTables
+                .Where(t => busyIds.Contains(t.Id))
+                .Select(t => t.TableNumber)
+                .ToList();
+            var busyLabel = busyNames.Count > 0 ? string.Join(", ", busyNames) : primaryTable.TableNumber;
+            throw new ConflictException($"Bàn {busyLabel} đã có khách giữ chỗ hoặc đặt trước trong khung giờ này.");
+        }
 
         TastingMenu? selectedTastingMenu = null;
         decimal depositAmount;
@@ -159,8 +213,8 @@ public class ReservationService : IReservationService
             BookingCode = bookingCode,
             GuestId = guest.Id,
             Guest = guest,
-            TableId = table.Id,
-            Table = table,
+            TableId = primaryTable.Id,
+            Table = primaryTable,
             PreOrderedTastingMenuId = selectedTastingMenu?.Id,
             ReservationTime = dto.ReservationTime,
             PartySize = dto.PartySize,
@@ -169,6 +223,18 @@ public class ReservationService : IReservationService
             Note = guestNote,
             CreatedAt = now
         };
+
+        foreach (var t in selectedTables)
+        {
+            reservation.ReservationTables.Add(new ReservationTable
+            {
+                ReservationId = reservation.Id,
+                Reservation = reservation,
+                TableId = t.Id,
+                Table = t,
+                IsPrimary = t.Id == primaryTable.Id
+            });
+        }
 
         var deposit = new Deposit
         {
@@ -183,16 +249,34 @@ public class ReservationService : IReservationService
 
         var isImmediateServiceWindow = dto.ReservationTime <= now.AddHours(12) ||
                                        dto.ReservationTime.AddHours(7).Date == now.AddHours(7).Date;
-        if (isImmediateServiceWindow && table.Status == TableStatus.Available)
+        var tablesToNotify = new List<Table>();
+        if (isImmediateServiceWindow)
         {
-            table.Status = TableStatus.LockedForPayment;
+            foreach (var t in selectedTables)
+            {
+                if (t.Status == TableStatus.Available)
+                {
+                    t.Status = TableStatus.LockedForPayment;
+                    tablesToNotify.Add(t);
+                }
+            }
         }
 
         await _context.Reservations.AddAsync(reservation, ct);
         await _context.Deposits.AddAsync(deposit, ct);
         await _context.SaveChangesAsync(ct);
 
-        await _tableNotifier.NotifyTableStatusChangedAsync(table.Id, table.TableNumber, table.Status, ct);
+        if (tablesToNotify.Count == 0)
+        {
+            await _tableNotifier.NotifyTableStatusChangedAsync(primaryTable.Id, primaryTable.TableNumber, primaryTable.Status, ct);
+        }
+        else
+        {
+            foreach (var t in tablesToNotify)
+            {
+                await _tableNotifier.NotifyTableStatusChangedAsync(t.Id, t.TableNumber, t.Status, ct);
+            }
+        }
 
         var paymentUrl = _paymentGateway.GeneratePaymentUrl(
             bookingCode,
@@ -207,16 +291,19 @@ public class ReservationService : IReservationService
             detailDto = detailDto with { PreOrderedTastingMenuName = selectedTastingMenu.Name };
         }
 
+        var tableNumbers = selectedTables.Select(t => t.TableNumber).ToList();
         return new CreateReservationResultDto(
             reservation.Id,
             bookingCode,
             depositAmount,
             paymentUrl,
             expireAt,
-            table.TableNumber,
+            string.Join(" + ", tableNumbers),
             selectedTastingMenu?.Id,
             selectedTastingMenu?.Name,
-            detailDto
+            detailDto,
+            selectedTables.Select(t => t.Id).ToList(),
+            tableNumbers
         );
     }
 
@@ -242,13 +329,17 @@ public class ReservationService : IReservationService
 
         var reservation = await _context.Reservations
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .FirstOrDefaultAsync(r => r.BookingCode == bookingCode, ct);
 
         if (reservation == null)
             return new VnPayIpnProcessResultDto(false, "01", "Order not found");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(reservation.TableId, ct);
+        var assignedTableIds = reservation.GetAssignedTableIds();
+        var assignedTables = reservation.GetAssignedTables();
+        await using var lockHandle = await _tableLock.AcquireManyAsync(assignedTableIds, ct);
 
         // Validate vnp_Amount (when non-empty) equals (long)Math.Round(reservation.Deposit.Amount * 100m, 0)
         var rawAmountStr = !string.IsNullOrWhiteSpace(paramsDto.vnp_Amount)
@@ -295,15 +386,16 @@ public class ReservationService : IReservationService
             var isExpiredPending = reservation.Status == ReservationStatus.Pending &&
                                    now > reservation.CreatedAt.AddMinutes(LockDurationMinutes);
 
+            var assignedIdSet = assignedTableIds.ToHashSet();
             var hasConflictingReservation = await _context.Reservations
                 .AnyAsync(r => r.Id != reservation.Id &&
-                               r.TableId == reservation.TableId &&
+                               (assignedIdSet.Contains(r.TableId) ||
+                                r.ReservationTables.Any(rt => assignedIdSet.Contains(rt.TableId))) &&
                                r.Status == ReservationStatus.Confirmed &&
                                r.ReservationTime < slotEnd &&
                                r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > reservation.ReservationTime, ct);
 
-            var isTableOccupiedForShift = reservation.Table != null &&
-                                          reservation.Table.Status == TableStatus.Occupied &&
+            var isTableOccupiedForShift = assignedTables.Any(t => t.Status == TableStatus.Occupied) &&
                                           reservation.ReservationTime <= now.AddHours(12);
 
             // Late IPN arriving after 17m expiration / cancellation or after table was rebooked / occupied -> auto-refund 100%
@@ -352,35 +444,32 @@ public class ReservationService : IReservationService
                         reservation.CancelledReason ?? $"Quá thời hạn giữ chỗ {LockDurationMinutes} phút",
                         "Giao dịch thanh toán cọc đến trễ đã được tự động hoàn 100% qua VNPAY."));
 
-                // Keep table untouched if already cancelled; only release stale LockedForPayment if worker hadn't swept yet
-                TableStatus? lateReleaseNotify = null;
-                if (!wasAlreadyCancelled &&
-                    reservation.Table != null &&
-                    reservation.Table.Status == TableStatus.LockedForPayment)
+                // Keep tables untouched if already cancelled; only release stale LockedForPayment if worker hadn't swept yet
+                var lateReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
+                if (!wasAlreadyCancelled)
                 {
-                    var nextStatus = await ResolveSafeTableStatusAfterReleaseAsync(
-                        _context,
-                        reservation.Table,
-                        new[] { reservation.Id },
-                        now,
-                        ct);
-
-                    if (reservation.Table.Status != nextStatus)
+                    foreach (var t in assignedTables.Where(t => t.Status == TableStatus.LockedForPayment))
                     {
-                        reservation.Table.Status = nextStatus;
-                        lateReleaseNotify = nextStatus;
+                        var nextStatus = await ResolveSafeTableStatusAfterReleaseAsync(
+                            _context,
+                            t,
+                            new[] { reservation.Id },
+                            now,
+                            ct);
+
+                        if (t.Status != nextStatus)
+                        {
+                            t.Status = nextStatus;
+                            lateReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
+                        }
                     }
                 }
 
                 await _context.SaveChangesAsync(ct);
 
-                if (lateReleaseNotify.HasValue && reservation.Table != null)
+                foreach (var n in lateReleaseNotify)
                 {
-                    await _tableNotifier.NotifyTableStatusChangedAsync(
-                        reservation.Table.Id,
-                        reservation.Table.TableNumber,
-                        lateReleaseNotify.Value,
-                        ct);
+                    await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
                 }
 
                 return new VnPayIpnProcessResultDto(true, "00", "Late IPN auto-refunded", IsPaid: false, IsAutoRefunded: true);
@@ -408,28 +497,28 @@ public class ReservationService : IReservationService
                     : $"VNPAY-{Guid.NewGuid():N}"[..18];
             }
 
-            TableStatus? confirmedNotify = null;
+            var confirmedNotify = new List<(Guid Id, string Number, TableStatus Status)>();
             var isConfirmedImmediateWindow = reservation.ReservationTime <= now.AddHours(12) ||
                                              reservation.ReservationTime.AddHours(7).Date == now.AddHours(7).Date;
-            if (isConfirmedImmediateWindow &&
-                reservation.Table != null &&
-                reservation.Table.Status != TableStatus.Occupied &&
-                reservation.Table.Status != TableStatus.PaymentPending &&
-                reservation.Table.Status != TableStatus.Cleaning)
+            if (isConfirmedImmediateWindow)
             {
-                reservation.Table.Status = TableStatus.Reserved;
-                confirmedNotify = TableStatus.Reserved;
+                foreach (var t in assignedTables)
+                {
+                    if (t.Status != TableStatus.Occupied &&
+                        t.Status != TableStatus.PaymentPending &&
+                        t.Status != TableStatus.Cleaning)
+                    {
+                        t.Status = TableStatus.Reserved;
+                        confirmedNotify.Add((t.Id, t.TableNumber, TableStatus.Reserved));
+                    }
+                }
             }
 
             await _context.SaveChangesAsync(ct);
 
-            if (confirmedNotify.HasValue && reservation.Table != null)
+            foreach (var n in confirmedNotify)
             {
-                await _tableNotifier.NotifyTableStatusChangedAsync(
-                    reservation.Table.Id,
-                    reservation.Table.TableNumber,
-                    confirmedNotify.Value,
-                    ct);
+                await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
             }
 
             return new VnPayIpnProcessResultDto(true, "00", "Confirm Success", IsPaid: true);
@@ -449,33 +538,28 @@ public class ReservationService : IReservationService
                 reservation.Deposit.RefundAmount = 0m;
             }
 
-            TableStatus? failedReleaseNotify = null;
-            if (reservation.Table != null &&
-                (reservation.Table.Status == TableStatus.LockedForPayment || reservation.Table.Status == TableStatus.Reserved))
+            var failedReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
+            foreach (var t in assignedTables.Where(t => t.Status == TableStatus.LockedForPayment || t.Status == TableStatus.Reserved))
             {
                 var nextStatus = await ResolveSafeTableStatusAfterReleaseAsync(
                     _context,
-                    reservation.Table,
+                    t,
                     new[] { reservation.Id },
                     now,
                     ct);
 
-                if (reservation.Table.Status != nextStatus)
+                if (t.Status != nextStatus)
                 {
-                    reservation.Table.Status = nextStatus;
-                    failedReleaseNotify = nextStatus;
+                    t.Status = nextStatus;
+                    failedReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
                 }
             }
 
             await _context.SaveChangesAsync(ct);
 
-            if (failedReleaseNotify.HasValue && reservation.Table != null)
+            foreach (var n in failedReleaseNotify)
             {
-                await _tableNotifier.NotifyTableStatusChangedAsync(
-                    reservation.Table.Id,
-                    reservation.Table.TableNumber,
-                    failedReleaseNotify.Value,
-                    ct);
+                await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
             }
 
             return new VnPayIpnProcessResultDto(true, "00", "Confirm Success", IsPaid: false);
@@ -489,13 +573,16 @@ public class ReservationService : IReservationService
 
         var reservation = await _context.Reservations
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .FirstOrDefaultAsync(r => r.BookingCode == dto.BookingCode.Trim(), ct);
 
         if (reservation == null)
             throw new KeyNotFoundException($"Không tìm thấy đơn đặt bàn {dto.BookingCode}.");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(reservation.TableId, ct);
+        var assignedTables = reservation.GetAssignedTables();
+        await using var lockHandle = await _tableLock.AcquireManyAsync(reservation.GetAssignedTableIds(), ct);
 
         if (reservation.Status == ReservationStatus.Cancelled)
             throw new InvalidOperationException("Đơn đặt bàn đã hết hạn hoặc đã bị hủy, không thể xác nhận đặt cọc.");
@@ -522,11 +609,11 @@ public class ReservationService : IReservationService
                 reservation.Deposit.RefundAmount = 0m;
             }
 
-            if (reservation.Table != null && reservation.Table.Status == TableStatus.LockedForPayment)
+            foreach (var t in assignedTables.Where(t => t.Status == TableStatus.LockedForPayment))
             {
-                reservation.Table.Status = await ResolveSafeTableStatusAfterReleaseAsync(
+                t.Status = await ResolveSafeTableStatusAfterReleaseAsync(
                     _context,
-                    reservation.Table,
+                    t,
                     new[] { reservation.Id },
                     now,
                     ct);
@@ -547,20 +634,21 @@ public class ReservationService : IReservationService
                 : dto.TransactionId.Trim();
         }
 
-        TableStatus? notifyStatus = null;
-        if (reservation.Table != null &&
-            reservation.Table.Status != TableStatus.Occupied &&
-            reservation.Table.Status != TableStatus.Cleaning)
+        var notifyTables = new List<(Guid Id, string Number, TableStatus Status)>();
+        foreach (var t in assignedTables)
         {
-            reservation.Table.Status = TableStatus.Reserved;
-            notifyStatus = TableStatus.Reserved;
+            if (t.Status != TableStatus.Occupied && t.Status != TableStatus.Cleaning)
+            {
+                t.Status = TableStatus.Reserved;
+                notifyTables.Add((t.Id, t.TableNumber, TableStatus.Reserved));
+            }
         }
 
         await _context.SaveChangesAsync(ct);
 
-        if (notifyStatus.HasValue && reservation.Table != null)
+        foreach (var n in notifyTables)
         {
-            await _tableNotifier.NotifyTableStatusChangedAsync(reservation.Table.Id, reservation.Table.TableNumber, notifyStatus.Value, ct);
+            await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
         }
 
         return true;
@@ -575,6 +663,8 @@ public class ReservationService : IReservationService
         var reservation = await _context.Reservations
             .Include(r => r.Guest)
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .Include(r => r.Orders)
             .Include(r => r.PreOrderedTastingMenu)
@@ -583,7 +673,8 @@ public class ReservationService : IReservationService
         if (reservation == null)
             throw new KeyNotFoundException($"Không tìm thấy đơn đặt bàn {bookingCode}.");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(reservation.TableId, ct);
+        var assignedTables = reservation.GetAssignedTables();
+        await using var lockHandle = await _tableLock.AcquireManyAsync(reservation.GetAssignedTableIds(), ct);
 
         if (!string.IsNullOrWhiteSpace(dto.PhoneNumber))
         {
@@ -663,33 +754,28 @@ public class ReservationService : IReservationService
             }
         }
 
-        TableStatus? notifyStatus = null;
-        if (reservation.Table != null &&
-            (reservation.Table.Status == TableStatus.Reserved || reservation.Table.Status == TableStatus.LockedForPayment))
+        var cancelReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
+        foreach (var t in assignedTables.Where(t => t.Status == TableStatus.Reserved || t.Status == TableStatus.LockedForPayment))
         {
             var nextStatus = await ResolveSafeTableStatusAfterReleaseAsync(
                 _context,
-                reservation.Table,
+                t,
                 new[] { reservation.Id },
                 now,
                 ct);
 
-            if (reservation.Table.Status != nextStatus)
+            if (t.Status != nextStatus)
             {
-                reservation.Table.Status = nextStatus;
-                notifyStatus = nextStatus;
+                t.Status = nextStatus;
+                cancelReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
             }
         }
 
         await _context.SaveChangesAsync(ct);
 
-        if (notifyStatus.HasValue && reservation.Table != null)
+        foreach (var n in cancelReleaseNotify)
         {
-            await _tableNotifier.NotifyTableStatusChangedAsync(
-                reservation.Table.Id,
-                reservation.Table.TableNumber,
-                notifyStatus.Value,
-                ct);
+            await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
         }
 
         var message = isRefunded
@@ -717,6 +803,8 @@ public class ReservationService : IReservationService
         var normalizedCode = bookingCode.Trim();
         var reservation = await _context.Reservations
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .Include(r => r.Guest)
             .Include(r => r.PreOrderedTastingMenu)
@@ -725,7 +813,8 @@ public class ReservationService : IReservationService
         if (reservation == null)
             throw new KeyNotFoundException($"Không tìm thấy đơn đặt bàn {normalizedCode}.");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(reservation.TableId, ct);
+        var assignedTables = reservation.GetAssignedTables();
+        await using var lockHandle = await _tableLock.AcquireManyAsync(reservation.GetAssignedTableIds(), ct);
 
         if (reservation.Status != ReservationStatus.Confirmed)
             throw new InvalidOperationException("Chỉ có thể đánh dấu vắng mặt cho đơn đặt bàn đã xác nhận đặt cọc.");
@@ -746,33 +835,28 @@ public class ReservationService : IReservationService
             reservation.Deposit.RefundAmount = 0m;
         }
 
-        TableStatus? notifyStatus = null;
-        if (reservation.Table != null &&
-            (reservation.Table.Status == TableStatus.Reserved || reservation.Table.Status == TableStatus.LockedForPayment))
+        var noShowReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
+        foreach (var t in assignedTables.Where(t => t.Status == TableStatus.Reserved || t.Status == TableStatus.LockedForPayment))
         {
             var nextStatus = await ResolveSafeTableStatusAfterReleaseAsync(
                 _context,
-                reservation.Table,
+                t,
                 new[] { reservation.Id },
                 now,
                 ct);
 
-            if (reservation.Table.Status != nextStatus)
+            if (t.Status != nextStatus)
             {
-                reservation.Table.Status = nextStatus;
-                notifyStatus = nextStatus;
+                t.Status = nextStatus;
+                noShowReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
             }
         }
 
         await _context.SaveChangesAsync(ct);
 
-        if (notifyStatus.HasValue && reservation.Table != null)
+        foreach (var n in noShowReleaseNotify)
         {
-            await _tableNotifier.NotifyTableStatusChangedAsync(
-                reservation.Table.Id,
-                reservation.Table.TableNumber,
-                notifyStatus.Value,
-                ct);
+            await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
         }
 
         return new CancelReservationResultDto(
@@ -794,6 +878,8 @@ public class ReservationService : IReservationService
         var query = _context.Reservations
             .Include(r => r.Guest)
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .Include(r => r.PreOrderedTastingMenu)
             .Where(r => !r.BookingCode.StartsWith("WALKIN-"))
@@ -843,6 +929,8 @@ public class ReservationService : IReservationService
         var r = await _context.Reservations
             .Include(x => x.Guest)
             .Include(x => x.Table)
+            .Include(x => x.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(x => x.Deposit)
             .Include(x => x.PreOrderedTastingMenu)
             .AsNoTracking()
@@ -878,16 +966,18 @@ public class ReservationService : IReservationService
 
         var tables = await query.OrderBy(t => t.TableNumber).ToListAsync(ct);
 
-        var busyTableIds = await _context.Reservations
+        var overlappingReservations = await _context.Reservations
+            .Include(r => r.ReservationTables)
+            .AsNoTracking()
             .Where(r => (r.Status == ReservationStatus.Confirmed ||
                          (r.Status == ReservationStatus.Pending && r.CreatedAt > lockCutoff)) &&
                         r.ReservationTime < requestedEnd &&
                         r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > requestedStart)
-            .Select(r => r.TableId)
-            .Distinct()
             .ToListAsync(ct);
 
-        var busySet = busyTableIds.ToHashSet();
+        var busySet = overlappingReservations
+            .SelectMany(r => r.GetAssignedTableIds())
+            .ToHashSet();
         var excludeCurrentlyOccupied = requestedStart < now.AddMinutes(120);
 
         return tables
@@ -913,6 +1003,7 @@ public class ReservationService : IReservationService
         var dayEnd = date.Date.AddDays(2);
 
         var activeReservations = await _context.Reservations
+            .Include(r => r.ReservationTables)
             .AsNoTracking()
             .Where(r => r.ReservationTime >= dayStart && r.ReservationTime <= dayEnd &&
                         (r.Status == ReservationStatus.Confirmed ||
@@ -930,11 +1021,12 @@ public class ReservationService : IReservationService
 
             var zoneSlotTables = new List<SlotTableAvailabilityDto>(zoneTablesAll.Count);
             var availableTables = new List<AvailableTableDto>();
+            var freeTablesByZone = new Dictionary<TableZone, List<Table>>();
 
             foreach (var t in zoneTablesAll)
             {
                 var hasOverlap = activeReservations.Any(r =>
-                    r.TableId == t.Id &&
+                    (r.TableId == t.Id || r.ReservationTables.Any(rt => rt.TableId == t.Id)) &&
                     r.ReservationTime < slotEnd &&
                     r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > slotStart);
 
@@ -951,6 +1043,17 @@ public class ReservationService : IReservationService
                     availability = "available";
 
                 var selectable = availability == "available";
+                var combinable = !unavailable;
+                if (combinable)
+                {
+                    if (!freeTablesByZone.TryGetValue(t.Zone, out var list))
+                    {
+                        list = new List<Table>();
+                        freeTablesByZone[t.Zone] = list;
+                    }
+                    list.Add(t);
+                }
+
                 zoneSlotTables.Add(new SlotTableAvailabilityDto(
                     t.Id,
                     t.TableNumber,
@@ -959,7 +1062,8 @@ public class ReservationService : IReservationService
                     availability,
                     t.PosX,
                     t.PosY,
-                    selectable));
+                    selectable,
+                    combinable));
 
                 if (selectable)
                 {
@@ -974,7 +1078,19 @@ public class ReservationService : IReservationService
                 }
             }
 
-            groups.Add(new AvailableSlotGroupDto(time, availableTables, zoneSlotTables));
+            var maxTablesAllowed = Math.Min(MaxTablesPerReservation, Math.Max(1, partySize));
+            var totalAvailableCapacity = freeTablesByZone.Values.Sum(list => list.Sum(t => t.Capacity));
+            var canAccommodateParty = partySize <= 0
+                ? totalAvailableCapacity > 0
+                : freeTablesByZone.Values.Any(list =>
+                    list.OrderByDescending(t => t.Capacity).Take(maxTablesAllowed).Sum(t => t.Capacity) >= partySize);
+
+            groups.Add(new AvailableSlotGroupDto(
+                time,
+                availableTables,
+                zoneSlotTables,
+                totalAvailableCapacity,
+                canAccommodateParty));
         }
 
         return groups;
@@ -997,7 +1113,7 @@ public class ReservationService : IReservationService
             return TableStatus.Occupied;
 
         var hasOtherConfirmed = await context.Reservations
-            .AnyAsync(r => r.TableId == table.Id &&
+            .AnyAsync(r => (r.TableId == table.Id || r.ReservationTables.Any(rt => rt.TableId == table.Id)) &&
                            !excludedReservationIds.Contains(r.Id) &&
                            r.Status == ReservationStatus.Confirmed &&
                            r.ReservationTime.AddMinutes(r.DurationMinutes > 0 ? r.DurationMinutes : 120) > utcNow, ct);
@@ -1007,7 +1123,7 @@ public class ReservationService : IReservationService
 
         var lockCutoff = utcNow.AddMinutes(-LockDurationMinutes);
         var hasOtherFreshPending = await context.Reservations
-            .AnyAsync(r => r.TableId == table.Id &&
+            .AnyAsync(r => (r.TableId == table.Id || r.ReservationTables.Any(rt => rt.TableId == table.Id)) &&
                            !excludedReservationIds.Contains(r.Id) &&
                            r.Status == ReservationStatus.Pending &&
                            r.CreatedAt > lockCutoff &&
@@ -1048,10 +1164,39 @@ public class ReservationService : IReservationService
     private static string TruncateReason(string reason)
         => reason.Length <= 500 ? reason : reason[..500];
 
+    private static List<Guid> ResolveRequestedTableIds(CreateReservationDto dto)
+    {
+        if (dto.TableIds is { Count: > 0 })
+        {
+            return dto.TableIds
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+        }
+
+        return dto.TableId != Guid.Empty
+            ? new List<Guid> { dto.TableId }
+            : new List<Guid>();
+    }
+
     public static ReservationDetailDto MapToDetailDto(Reservation r)
     {
         var preOrderedId = r.PreOrderedTastingMenuId;
         var preOrderedName = r.PreOrderedTastingMenu?.Name;
+        var assignedTables = r.GetAssignedTables();
+        var tableIds = assignedTables.Count > 0
+            ? assignedTables.Select(t => t.Id).ToList()
+            : (r.TableId != Guid.Empty ? new List<Guid> { r.TableId } : new List<Guid>());
+        var tableNumbers = assignedTables.Count > 0
+            ? assignedTables.Select(t => t.TableNumber).ToList()
+            : (r.Table != null ? new List<string> { r.Table.TableNumber } : new List<string>());
+        var combinedCapacity = assignedTables.Count > 0
+            ? assignedTables.Sum(t => t.Capacity)
+            : (r.Table?.Capacity ?? 0);
+        var displayTableNumber = tableNumbers.Count > 0
+            ? string.Join(" + ", tableNumbers)
+            : (r.Table?.TableNumber ?? "N/A");
+
         var guestDto = new GuestProfileDto(
             r.Guest?.Id ?? r.GuestId,
             r.Guest?.FullName ?? "N/A",
@@ -1081,14 +1226,14 @@ public class ReservationService : IReservationService
             r.Guest?.PhoneNumber ?? "N/A",
             r.Guest?.Email,
             r.TableId,
-            r.Table?.TableNumber ?? "N/A",
+            displayTableNumber,
             r.ReservationTime,
             r.PartySize,
             r.Status,
             r.Note,
             r.Deposit?.Amount,
             r.Deposit?.Status,
-            r.Table?.Zone.ToString() ?? "MainHall",
+            r.Table?.Zone.ToString() ?? assignedTables.FirstOrDefault()?.Zone.ToString() ?? "MainHall",
             r.CreatedAt,
             preOrderedId,
             preOrderedName,
@@ -1099,7 +1244,10 @@ public class ReservationService : IReservationService
             r.CancelledReason,
             holdExpiresAt,
             null,
-            ReservationGuestStatus.From(r)
+            ReservationGuestStatus.From(r),
+            tableIds,
+            tableNumbers,
+            combinedCapacity > 0 ? combinedCapacity : null
         );
     }
 }
