@@ -385,7 +385,7 @@ public static class DatabaseSeeder
         await context.SaveChangesAsync(ct);
     }
 
-    private static async Task SeedRbacAsync(ApplicationDbContext context, CancellationToken ct)
+    public static async Task SeedRbacAsync(ApplicationDbContext context, CancellationToken ct = default)
     {
         var catalog = new[]
         {
@@ -419,6 +419,7 @@ public static class DatabaseSeeder
         var permissions = await context.Permissions
             .Where(x => permissionCodes.Contains(x.Code))
             .ToDictionaryAsync(x => x.Code, StringComparer.OrdinalIgnoreCase, ct);
+        var preExistingPermissionCodes = permissions.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var item in catalog)
         {
             if (!permissions.ContainsKey(item.Code))
@@ -432,6 +433,9 @@ public static class DatabaseSeeder
         var roles = await context.Roles
             .Where(x => normalizedRoleNames.Contains(x.NormalizedName!))
             .ToDictionaryAsync(x => x.NormalizedName!, StringComparer.OrdinalIgnoreCase, ct);
+        // Only grants involving a role or permission created during this invocation
+        // are defaults. Existing role/permission pairs may have been deliberately revoked.
+        var preExistingRoleNames = roles.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var roleName in roleNames)
         {
             var normalizedRoleName = roleName.ToUpperInvariant();
@@ -454,7 +458,9 @@ public static class DatabaseSeeder
             foreach (var roleName in item.Roles)
             {
                 var grant = (RoleId: roles[roleName.ToUpperInvariant()].Id, PermissionId: permissions[item.Code].Id);
-                if (grantSet.Add(grant))
+                var isNewRole = !preExistingRoleNames.Contains(roleName.ToUpperInvariant());
+                var isNewPermission = !preExistingPermissionCodes.Contains(item.Code);
+                if ((isNewRole || isNewPermission) && grantSet.Add(grant))
                     context.RolePermissions.Add(new RolePermission { RoleId = grant.RoleId, PermissionId = grant.PermissionId });
             }
         }

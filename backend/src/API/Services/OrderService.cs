@@ -11,11 +11,13 @@ public class OrderService : IOrderService
     private readonly IKitchenNotifier _kitchenNotifier;
     private readonly ITableNotifier? _tableNotifier;
     private readonly ITableConcurrencyLock _tableLock;
+    private readonly IPermissionService _permissionService;
 
     public OrderService(
         IApplicationDbContext context,
         ICurrentUserService currentUserService,
         IKitchenNotifier kitchenNotifier,
+        IPermissionService permissionService,
         ITableNotifier? tableNotifier = null,
         ITableConcurrencyLock? tableLock = null)
     {
@@ -24,6 +26,7 @@ public class OrderService : IOrderService
         _kitchenNotifier = kitchenNotifier;
         _tableNotifier = tableNotifier;
         _tableLock = tableLock ?? DefaultTableLock;
+        _permissionService = permissionService;
     }
 
     public async Task<Guid> CreateOrderWithCoursesAsync(CreateOrderDto dto, CancellationToken ct = default)
@@ -387,7 +390,7 @@ public class OrderService : IOrderService
 
     public async Task<bool> ConfirmServedAsync(Guid id, Guid itemId, CancellationToken ct = default)
     {
-        EnsureExpediterOrManagerPermission();
+        await EnsurePermissionAsync("item.serve", ct);
 
         var order = await _context.Orders
             .Include(o => o.Table)
@@ -446,7 +449,7 @@ public class OrderService : IOrderService
 
     public async Task<bool> RemakeOrderItemAsync(Guid id, Guid itemId, RemakeItemDto? dto = null, CancellationToken ct = default)
     {
-        EnsureExpediterOrManagerPermission();
+        await EnsurePermissionAsync("item.remake", ct);
 
         var order = await _context.Orders
             .Include(o => o.Table)
@@ -745,16 +748,12 @@ public class OrderService : IOrderService
         )).ToList();
     }
 
-    private void EnsureExpediterOrManagerPermission()
+    private async Task EnsurePermissionAsync(string permission, CancellationToken ct)
     {
-        var role = _currentUserService.Role;
         if (!_currentUserService.IsAuthenticated ||
-            string.IsNullOrWhiteSpace(role) ||
-            (!string.Equals(role, nameof(StaffRole.Expediter), StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(role, nameof(StaffRole.Admin), StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(role, "Manager", StringComparison.OrdinalIgnoreCase)))
+            !await _permissionService.HasPermissionAsync(_currentUserService.Roles, permission, ct))
         {
-            throw new ForbiddenAccessException("Chỉ Nhân viên Điều phối (Expediter) hoặc Quản lý mới có quyền xác nhận ra món hoặc yêu cầu làm lại tại quầy Pass.");
+            throw new ForbiddenAccessException("Bạn không có quyền thực hiện thao tác tại quầy Pass.");
         }
     }
 

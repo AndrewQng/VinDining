@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using API.Data;
+using API.Authorization;
 using API.Hubs;
 using API.Middlewares;
 using API.Models.Common;
@@ -9,6 +10,7 @@ using API.Models.Identity;
 using API.Services;
 using API.Services.Interfaces;
 using API.Workers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -124,6 +126,10 @@ builder.Services.AddAuthentication(options =>
 // 4. Register Caching, Concurrency & MVC Domain Services
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddAuthorization();
+builder.Services.AddScoped<IPermissionService, PermissionService>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionHandler>();
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddSingleton<ITableConcurrencyLock, TableConcurrencyLock>();
 builder.Services.AddSingleton<IServiceCallStore, InMemoryServiceCallStore>();
 builder.Services.AddScoped<IPasswordHasher<Staff>, PasswordHasher<Staff>>();
