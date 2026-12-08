@@ -1167,6 +1167,34 @@ namespace API.Data.Migrations
 
                     b.Navigation("TastingMenuItems");
                 });
+            modelBuilder.Entity("API.Models.Identity.Permission", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                    b.Property<string>("Code").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<string>("Description").IsRequired().HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.HasKey("Id");
+                    b.HasIndex("Code").IsUnique();
+                    b.ToTable("Permissions", (string)null, t => t.HasCheckConstraint("CK_Permissions_Code_Format", "Code COLLATE Latin1_General_100_BIN2 LIKE '[a-z0-9]%.[a-z0-9]%' AND Code COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^a-z0-9.]%' AND Code NOT LIKE '%.%.%' AND DATALENGTH(Code) = DATALENGTH(RTRIM(Code))"));
+                });
+
+            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId").HasColumnType("uniqueidentifier");
+                    b.Property<Guid>("PermissionId").HasColumnType("uniqueidentifier");
+                    b.HasKey("RoleId", "PermissionId");
+                    b.HasIndex("PermissionId");
+                    b.ToTable("RolePermissions", (string)null);
+                });
+
+            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
+                {
+                    b.HasOne("API.Models.Identity.Permission", "Permission").WithMany("RolePermissions").HasForeignKey("PermissionId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.HasOne("API.Models.Identity.ApplicationRole", "Role").WithMany().HasForeignKey("RoleId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.Navigation("Permission");
+                    b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("API.Models.Identity.Permission", b => b.Navigation("RolePermissions"));
 #pragma warning restore 612, 618
         }
     }
