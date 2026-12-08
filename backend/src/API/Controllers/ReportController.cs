@@ -4,7 +4,7 @@ namespace API.Controllers;
 
 [Route("api/admin/reports")]
 [Route("api/manager/reports")]
-[Authorize(Roles = "Admin,Manager")]
+[Authorize(Policy = "Permission:report.read")]
 public class ReportController : ApiControllerBase
 {
     private readonly IReportService _reportService;

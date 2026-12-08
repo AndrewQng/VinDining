@@ -21,7 +21,7 @@ public class TableController : ApiControllerBase
     }
 
     [HttpPost("{id}/check-in")]
-    [Authorize(Roles = "Waitstaff,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:table.checkin")]
     public async Task<IActionResult> CheckInReservationAsync(Guid id, [FromBody] CheckInDto dto, CancellationToken ct)
     {
         var result = await _tableService.CheckInReservationAsync(id, dto, ct);
@@ -37,7 +37,7 @@ public class TableController : ApiControllerBase
     }
 
     [HttpPost("{id}/walk-in")]
-    [Authorize(Roles = "Waitstaff,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:table.checkin")]
     public async Task<IActionResult> CheckInWalkInAsync(Guid id, [FromBody] WalkInDto dto, CancellationToken ct)
     {
         var result = await _tableService.CheckInWalkInAsync(id, dto, ct);
@@ -67,7 +67,7 @@ public class TableController : ApiControllerBase
     }
 
     [HttpPost("{sourceId}/transfer")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:table.transfer")]
     public async Task<IActionResult> TransferTableAsync(Guid sourceId, [FromBody] TransferTableDto dto, CancellationToken ct)
     {
         var result = await _tableService.TransferTableAsync(sourceId, dto, ct);
@@ -83,7 +83,7 @@ public class TableController : ApiControllerBase
     }
 
     [HttpPost("merge")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:table.merge")]
     public async Task<IActionResult> MergeTablesAsync([FromBody] MergeTablesDto dto, CancellationToken ct)
     {
         var result = await _tableService.MergeTablesAsync(dto, ct);
@@ -142,7 +142,7 @@ public class TableController : ApiControllerBase
     }
 
     [HttpPatch("{id}/status")]
-    [Authorize(Roles = "Waitstaff,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:table.status")]
     public async Task<IActionResult> UpdateTableStatusAsync(Guid id, [FromBody] UpdateTableStatusDto dto, CancellationToken ct)
     {
         var result = await _tableService.UpdateTableStatusAsync(id, dto, ct);

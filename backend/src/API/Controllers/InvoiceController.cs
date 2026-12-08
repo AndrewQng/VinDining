@@ -17,7 +17,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpPost("/api/tables/{tableId}/request-checkout")]
-    [Authorize(Roles = "Waitstaff,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.request")]
     public async Task<IActionResult> RequestCheckoutAsync(Guid tableId, CancellationToken ct)
     {
         var result = await _invoiceService.RequestCheckoutAsync(tableId, ct);
@@ -46,7 +46,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpGet("preview/{tableId}")]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.read")]
     public async Task<IActionResult> GetInvoicePreviewAsync(Guid tableId, CancellationToken ct)
     {
         var result = await _invoiceService.CalculateInvoiceAsync(tableId, ct);
@@ -54,7 +54,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpPost("{tableId}/print-preview")]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.print")]
     public async Task<IActionResult> PrintPreBillAsync(Guid tableId, CancellationToken ct)
     {
         var preBill = await _invoiceService.CalculateInvoiceAsync(tableId, ct);
@@ -69,7 +69,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpPost("settle")]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.settle")]
     public async Task<IActionResult> SettleInvoiceByOrderAsync([FromBody] SettleInvoiceDto dto, CancellationToken ct)
     {
         var invoiceId = await _invoiceService.SettleInvoiceByOrderAsync(dto, ct);
@@ -78,7 +78,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpPost("{tableId}/settle")]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.settle")]
     public async Task<IActionResult> SettleInvoiceAsync(Guid tableId, [FromBody] SettleInvoiceDto dto, CancellationToken ct)
     {
         var invoiceId = await _invoiceService.SettleInvoiceAsync(tableId, dto, ct);
@@ -87,7 +87,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpGet("{id}")]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.read")]
     public async Task<IActionResult> GetInvoiceByIdAsync(Guid id, CancellationToken ct)
     {
         var result = await _invoiceService.GetInvoiceByIdAsync(id, ct);
@@ -95,7 +95,7 @@ public class InvoiceController : ApiControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:invoice.read")]
     public async Task<IActionResult> GetInvoicesAsync(
         [FromQuery] DateTime? date = null,
         [FromQuery] string? paymentMethod = null,

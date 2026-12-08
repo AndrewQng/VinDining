@@ -4,7 +4,7 @@ namespace API.Controllers;
 
 [Route("api/admin/menu-items")]
 [Route("api/manager/menu-items")]
-[Authorize(Roles = "Admin,Manager")]
+[Authorize(Policy = "Permission:menu.manage")]
 public class AdminMenuController : ApiControllerBase
 {
     private readonly IAdminMenuService _adminMenuService;

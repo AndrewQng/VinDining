@@ -17,12 +17,14 @@ namespace UnitTests;
 
 public class OperationsOrderAndBillingTests
 {
-    private static ApplicationDbContext CreateContext()
+    private static async Task<ApplicationDbContext> CreateContextAsync()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
-        return new ApplicationDbContext(options);
+        var context = new ApplicationDbContext(options);
+        await DatabaseSeeder.SeedRbacAsync(context);
+        return context;
     }
 
     private sealed class FakeCurrentUserService : ICurrentUserService
@@ -100,7 +102,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task OrderOrchestration_CourseFiring_PassRbac_Remake_Sla_AndBillingDepositDeduction()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var tableNotifier = new RecordingTableNotifier();
         var kitchenNotifier = new RecordingKitchenNotifier();
         var currentUser = new FakeCurrentUserService();
@@ -123,7 +125,7 @@ public class OperationsOrderAndBillingTests
 
         var reservationService = new ReservationService(context, new MockPaymentGateway(), tableNotifier);
         var tableService = new TableService(context, tableNotifier);
-        var orderService = new OrderService(context, currentUser, kitchenNotifier, tableNotifier);
+        var orderService = new OrderService(context, currentUser, kitchenNotifier, new PermissionService(context), tableNotifier);
         var invoiceService = new InvoiceService(context, currentUser, tableNotifier);
 
         // 1. Guest books VIP-01 for 2 guests -> Deposit = 1,000,000 VND Paid -> Host checks in
@@ -223,7 +225,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task MinimumSpendRule_WhenDepositExceedsGrossBill_FinalAmountClampsToZero()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var currentUser = new FakeCurrentUserService { Role = nameof(StaffRole.Expediter) };
 
@@ -238,7 +240,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         var resSvc = new ReservationService(context, new MockPaymentGateway(), notifier);
-        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), notifier);
+        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), new PermissionService(context), notifier);
         var invSvc = new InvoiceService(context, currentUser, notifier);
 
         // 4 guests -> 2,000,000 VND deposit, but only order 400,000 VND tea (Gross = 462,000 VND < 2,000,000 VND)
@@ -258,7 +260,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task AuthLockout_AndMenuCacheInvalidation_BehaveDeterministically()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var hasher = new PasswordHasher<Staff>();
         var config = new ConfigurationBuilder()
@@ -307,7 +309,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task PassRbac_UnauthenticatedOrRolelessCaller_ThrowsForbiddenAccessException()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var waiter = new Staff { FullName = "Waiter", Username = "w_rbac", Email = "w_rbac@vn.vn", PhoneNumber = "0901", PasswordHash = "pw", Role = StaffRole.Waitstaff };
         var cat = new Category { Name = "Starter" };
         var soup = new MenuItem { Name = "Truffle Soup", Price = 300_000m, CourseType = CourseType.Appetizer, Category = cat, Status = "Available" };
@@ -319,7 +321,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         var unauthUser = new FakeCurrentUserService(); // IsAuthenticated == false, Role == null
-        var orderService = new OrderService(context, unauthUser, new RecordingKitchenNotifier());
+        var orderService = new OrderService(context, unauthUser, new RecordingKitchenNotifier(), new PermissionService(context));
 
         var orderId = await orderService.CreateOrderWithCoursesAsync(new CreateOrderDto(table.Id, StaffId: waiter.Id, Items: new List<OrderItemRequestDto> { new(soup.Id, 1) }));
         var itemId = (await orderService.GetOrderDetailsAsync(orderId)).Items.Single().Id;
@@ -337,7 +339,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task QrEMenu_AndServiceCall_RequireCheckedInOccupiedTable()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var store = new InMemoryServiceCallStore();
         var menuService = new MenuService(context);
@@ -379,7 +381,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task CreateOrder_BlocksLockedTable_MarksReservationCompleted_AndValidatesTastingMenuStock()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var currentUser = new FakeCurrentUserService { Role = nameof(StaffRole.Waitstaff) };
 
@@ -402,7 +404,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         var resService = new ReservationService(context, new MockPaymentGateway(), notifier);
-        var orderService = new OrderService(context, currentUser, new RecordingKitchenNotifier(), notifier);
+        var orderService = new OrderService(context, currentUser, new RecordingKitchenNotifier(), new PermissionService(context), notifier);
 
         // 1. Cannot create order on LockedForPayment table (deposit unpaid)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -439,7 +441,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task TastingMenu_PartialAndFullCourseCancellation_SyncsHeader_PreviewAndSettlementAccurately()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var currentUser = new FakeCurrentUserService { Role = nameof(StaffRole.Expediter) };
 
@@ -465,7 +467,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         currentUser.UserId = expediter.Id;
-        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), notifier);
+        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), new PermissionService(context), notifier);
         var invSvc = new InvoiceService(context, currentUser, notifier);
 
         // Case 1: Serve Appetizer & MainCourse, then cancel Dessert -> only served courses are billed by allocated prices
@@ -564,7 +566,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task TableTransfer_CheckInRelocation_AndStatusTransitions_PreventReservationConflicts()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var callStore = new InMemoryServiceCallStore();
         var tableService = new TableService(context, notifier, tableLock: null, serviceCallStore: callStore);
@@ -642,7 +644,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task Feedback_ReportMetrics_AndStaffSelfLockoutGuards_EnforceBusinessInvariants()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var notifier = new RecordingTableNotifier();
         var hasher = new PasswordHasher<Staff>();
 
@@ -663,7 +665,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         var resSvc = new ReservationService(context, new MockPaymentGateway(), notifier);
-        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), notifier);
+        var orderSvc = new OrderService(context, currentUser, new RecordingKitchenNotifier(), new PermissionService(context), notifier);
         var invSvc = new InvoiceService(context, currentUser, notifier);
         var fbSvc = new FeedbackService(context);
         var staffSvc = new StaffService(context, hasher, currentUser);
@@ -745,7 +747,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task CheckInReservation_WithPreOrderedSetMenu_AutoCreatesOrderFiresFirstCourseAndNotifiesKitchen()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var tableNotifier = new RecordingTableNotifier();
         var kitchenNotifier = new RecordingKitchenNotifier();
         var waiter = new Staff { FullName = "Trần Thị Mai", Username = "mai_pos", Email = "mai_pos@vn.vn", PhoneNumber = "0901", PasswordHash = "pw", Role = StaffRole.Waitstaff, IsActive = true };
@@ -772,7 +774,7 @@ public class OperationsOrderAndBillingTests
 
         var reservationService = new ReservationService(context, new MockPaymentGateway(), tableNotifier);
         var tableService = new TableService(context, tableNotifier, kitchenNotifier: kitchenNotifier, currentUserService: currentUser);
-        var orderService = new OrderService(context, currentUser, kitchenNotifier, tableNotifier);
+        var orderService = new OrderService(context, currentUser, kitchenNotifier, new PermissionService(context), tableNotifier);
 
         var booking = await reservationService.CreateReservationAsync(new CreateReservationDto(
             "Nguyễn Văn An",
@@ -812,7 +814,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task ReportService_ZoneAndShiftFilters_SegmentRevenueOccupancyAndRatingsAccurately()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var guest1 = new Guest { FullName = "Khách VIP Trưa", PhoneNumber = "0901112222", Email = "vip@vn.vn" };
         var guest2 = new Guest { FullName = "Khách Sảnh Tối", PhoneNumber = "0903334444", Email = "hall@vn.vn" };
         var staff = new Staff { FullName = "Thu Ngân", Username = "cash_r", Email = "cash@vn.vn", PhoneNumber = "0909", PasswordHash = "pw", Role = StaffRole.Admin, IsActive = true };
@@ -965,7 +967,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task B05_SetMenuThuongHang_AllServedAndCourse3Cancelled_MatchesSection10AndOwnerAnswer13()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var tableNotifier = new RecordingTableNotifier();
         var kitchenNotifier = new RecordingKitchenNotifier();
 
@@ -995,7 +997,7 @@ public class OperationsOrderAndBillingTests
         var currentUser = new FakeCurrentUserService { UserId = waiter.Id, Role = nameof(StaffRole.Waitstaff) };
         var resSvc = new ReservationService(context, new MockPaymentGateway(), tableNotifier);
         var tableSvc = new TableService(context, tableNotifier, kitchenNotifier: kitchenNotifier, currentUserService: currentUser);
-        var orderSvc = new OrderService(context, currentUser, kitchenNotifier, tableNotifier);
+        var orderSvc = new OrderService(context, currentUser, kitchenNotifier, new PermissionService(context), tableNotifier);
         var invSvc = new InvoiceService(context, currentUser, tableNotifier);
 
         // Case A: §10 story B05 with all 3 courses served -> 7.200.000 / 360.000 / 756.000 / 8.316.000 - 2.160.000 = 6.156.000
@@ -1079,7 +1081,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task ReportService_PaidB05SetMenuOrder_ExcludesSetHeaderAndSumsDishesTo7_200_000()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var tableNotifier = new RecordingTableNotifier();
         var kitchenNotifier = new RecordingKitchenNotifier();
 
@@ -1108,7 +1110,7 @@ public class OperationsOrderAndBillingTests
         var currentUser = new FakeCurrentUserService { UserId = waiter.Id, Role = nameof(StaffRole.Waitstaff) };
         var resSvc = new ReservationService(context, new MockPaymentGateway(), tableNotifier);
         var tableSvc = new TableService(context, tableNotifier, kitchenNotifier: kitchenNotifier, currentUserService: currentUser);
-        var orderSvc = new OrderService(context, currentUser, kitchenNotifier, tableNotifier);
+        var orderSvc = new OrderService(context, currentUser, kitchenNotifier, new PermissionService(context), tableNotifier);
         var invSvc = new InvoiceService(context, currentUser, tableNotifier);
 
         var booking = await resSvc.CreateReservationAsync(new CreateReservationDto(
@@ -1145,7 +1147,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task ReportService_LegacyZeroUnitPriceSetDishes_ResolveAllocatedPricesWithoutHeader()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var waiter = new Staff { FullName = "Trần Thị Mai", Username = "mai_leg", Email = "mai_leg@vn.vn", PhoneNumber = "0901000013", PasswordHash = "pw", Role = StaffRole.Waitstaff, IsActive = true };
         var cat = new Category { Name = "Thực đơn" };
         var soup = new MenuItem { Name = "Súp bào ngư thượng hạng", Price = 350_000m, CourseType = CourseType.Appetizer, Category = cat, Status = "Available" };
@@ -1191,7 +1193,7 @@ public class OperationsOrderAndBillingTests
     [Fact]
     public async Task CheckInReservation_FromColumnPreOrderedTastingMenu_FiresCourse1HoldsLaterCoursesAndAllocatesDishPrices()
     {
-        using var context = CreateContext();
+        await using var context = await CreateContextAsync();
         var tableNotifier = new RecordingTableNotifier();
         var kitchenNotifier = new RecordingKitchenNotifier();
         var waiter = new Staff { FullName = "Trần Thị Mai", Username = "mai_col", Email = "mai_col@vn.vn", PhoneNumber = "0901000099", PasswordHash = "pw", Role = StaffRole.Waitstaff, IsActive = true };
@@ -1231,7 +1233,7 @@ public class OperationsOrderAndBillingTests
         await context.SaveChangesAsync();
 
         var tableService = new TableService(context, tableNotifier, kitchenNotifier: kitchenNotifier, currentUserService: currentUser);
-        var orderService = new OrderService(context, currentUser, kitchenNotifier, tableNotifier);
+        var orderService = new OrderService(context, currentUser, kitchenNotifier, new PermissionService(context), tableNotifier);
 
         var ok = await tableService.CheckInReservationAsync(table.Id, new CheckInDto(BookingCode: "VD-COL01"));
         Assert.True(ok);
