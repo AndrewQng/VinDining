@@ -27,6 +27,21 @@ public class TableController : ApiControllerBase
         var result = await _tableService.CheckInReservationAsync(id, dto, ct);
         var table = await _tableService.GetTableByIdAsync(id, ct);
         var order = await _orderService.GetActiveOrderByTableAsync(id, ct);
+        if (order == null && !string.IsNullOrWhiteSpace(table.CurrentReservationCode))
+        {
+            try
+            {
+                var res = await _reservationService.GetReservationByCodeAsync(table.CurrentReservationCode!, ct);
+                if (res.TableId != id)
+                {
+                    order = await _orderService.GetActiveOrderByTableAsync(res.TableId, ct);
+                }
+            }
+            catch
+            {
+                // Ignore if reservation code is synthetic or not found
+            }
+        }
         return Ok(new
         {
             success = result,
@@ -110,6 +125,10 @@ public class TableController : ApiControllerBase
             try
             {
                 activeReservation = await _reservationService.GetReservationByCodeAsync(table.CurrentReservationCode!, ct);
+                if (activeOrder == null && activeReservation.TableId != id)
+                {
+                    activeOrder = await _orderService.GetActiveOrderByTableAsync(activeReservation.TableId, ct);
+                }
             }
             catch
             {
