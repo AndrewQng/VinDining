@@ -1,4 +1,5 @@
 using API.Models.Entities;
+using API.Models.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace API.Services.Interfaces;
@@ -18,6 +19,8 @@ public interface IApplicationDbContext
     DbSet<Feedback> Feedbacks { get; }
     DbSet<TastingMenu> TastingMenus { get; }
     DbSet<TastingMenuItem> TastingMenuItems { get; }
+    DbSet<Permission> Permissions { get; }
+    DbSet<RolePermission> RolePermissions { get; }
 
     int SaveChanges();
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

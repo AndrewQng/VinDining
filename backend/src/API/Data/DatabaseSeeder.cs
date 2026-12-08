@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using API.Models.Identity;
 
 namespace API.Data;
 
@@ -22,6 +23,8 @@ public static class DatabaseSeeder
         {
             await context.Database.MigrateAsync(ct);
         }
+
+        await SeedRbacAsync(context, ct);
 
         var now = DateTime.UtcNow;
 
@@ -377,6 +380,82 @@ public static class DatabaseSeeder
                 table.Zone = zone;
                 table.PosX = posX;
                 table.PosY = posY;
+            }
+        }
+        await context.SaveChangesAsync(ct);
+    }
+
+    private static async Task SeedRbacAsync(ApplicationDbContext context, CancellationToken ct)
+    {
+        var catalog = new[]
+        {
+            (Code: "order.read", Description: "Đọc order", Roles: new[] { "Admin", "Waitstaff", "Expediter", "Cashier" }),
+            (Code: "table.checkin", Description: "Check-in bàn", Roles: new[] { "Admin", "Waitstaff", "Cashier" }),
+            (Code: "table.status", Description: "Xem và cập nhật trạng thái bàn", Roles: new[] { "Admin", "Waitstaff", "Cashier" }),
+            (Code: "reservation.read", Description: "Xem đặt bàn", Roles: new[] { "Admin", "Waitstaff", "Cashier" }),
+            (Code: "reservation.noshow", Description: "Ghi nhận khách vắng", Roles: new[] { "Admin", "Waitstaff", "Cashier" }),
+            (Code: "table.transfer", Description: "Chuyển bàn", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "table.merge", Description: "Gộp bàn", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "order.create", Description: "Tạo order", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "order.update", Description: "Sửa order", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "course.fire", Description: "Kích hoạt course", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "servicecall.handle", Description: "Xử lý gọi phục vụ", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "invoice.request", Description: "Gửi yêu cầu tính tiền", Roles: new[] { "Admin", "Waitstaff" }),
+            (Code: "item.serve", Description: "Xác nhận ra món", Roles: new[] { "Admin", "Expediter" }),
+            (Code: "item.remake", Description: "Yêu cầu làm lại món", Roles: new[] { "Admin", "Expediter" }),
+            (Code: "pass.read", Description: "Xem quầy Pass", Roles: new[] { "Admin", "Expediter" }),
+            (Code: "invoice.read", Description: "Xem hóa đơn", Roles: new[] { "Admin", "Cashier" }),
+            (Code: "invoice.print", Description: "In hóa đơn", Roles: new[] { "Admin", "Cashier" }),
+            (Code: "invoice.settle", Description: "Tất toán hóa đơn", Roles: new[] { "Admin", "Cashier" }),
+            (Code: "menu.manage", Description: "Quản trị thực đơn", Roles: new[] { "Admin" }),
+            (Code: "staff.manage", Description: "Quản trị nhân sự", Roles: new[] { "Admin" }),
+            (Code: "table.configure", Description: "Cấu hình sơ đồ bàn", Roles: new[] { "Admin" }),
+            (Code: "refund.manage", Description: "Quản lý hoàn tiền", Roles: new[] { "Admin" }),
+            (Code: "report.read", Description: "Xem báo cáo", Roles: new[] { "Admin" }),
+            (Code: "feedback.read", Description: "Xem phản hồi", Roles: new[] { "Admin" })
+        };
+        var roleNames = new[] { "Admin", "Waitstaff", "Expediter", "Cashier" };
+        var permissionCodes = catalog.Select(c => c.Code).ToArray();
+        var permissions = await context.Permissions
+            .Where(x => permissionCodes.Contains(x.Code))
+            .ToDictionaryAsync(x => x.Code, StringComparer.OrdinalIgnoreCase, ct);
+        foreach (var item in catalog)
+        {
+            if (!permissions.ContainsKey(item.Code))
+            {
+                var permission = new Permission { Id = Guid.NewGuid(), Code = item.Code, Description = item.Description };
+                context.Permissions.Add(permission);
+                permissions[item.Code] = permission;
+            }
+        }
+        var normalizedRoleNames = roleNames.Select(x => x.ToUpperInvariant()).ToArray();
+        var roles = await context.Roles
+            .Where(x => normalizedRoleNames.Contains(x.NormalizedName!))
+            .ToDictionaryAsync(x => x.NormalizedName!, StringComparer.OrdinalIgnoreCase, ct);
+        foreach (var roleName in roleNames)
+        {
+            var normalizedRoleName = roleName.ToUpperInvariant();
+            if (!roles.ContainsKey(normalizedRoleName))
+            {
+                var role = new ApplicationRole(roleName) { Id = Guid.NewGuid(), NormalizedName = roleName.ToUpperInvariant(), Description = $"{roleName} role" };
+                context.Roles.Add(role);
+                roles[normalizedRoleName] = role;
+            }
+        }
+        var roleIds = roles.Values.Select(x => x.Id).ToArray();
+        var permissionIds = permissions.Values.Select(x => x.Id).ToArray();
+        var existingGrants = await context.RolePermissions
+            .Where(x => roleIds.Contains(x.RoleId) && permissionIds.Contains(x.PermissionId))
+            .Select(x => new { x.RoleId, x.PermissionId })
+            .ToListAsync(ct);
+        var grantSet = existingGrants.Select(x => (x.RoleId, x.PermissionId)).ToHashSet();
+        foreach (var item in catalog)
+        {
+            foreach (var roleName in item.Roles)
+            {
+                var grant = (RoleId: roles[roleName.ToUpperInvariant()].Id, PermissionId: permissions[item.Code].Id);
+                if (grantSet.Add(grant))
+                    context.RolePermissions.Add(new RolePermission { RoleId = grant.RoleId, PermissionId = grant.PermissionId });
             }
         }
         await context.SaveChangesAsync(ct);
