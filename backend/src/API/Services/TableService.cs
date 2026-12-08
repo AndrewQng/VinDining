@@ -43,6 +43,24 @@ public class TableService : ITableService
                 .Include(r => r.ReservationTables)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(r => r.BookingCode.ToLower() == lookupCode.ToLower(), ct);
+            if (preview == null)
+            {
+                var normalizedPhone = ReservationService.NormalizePhoneNumber(lookupCode);
+                if (normalizedPhone.Length >= 6)
+                {
+                    var candidates = await _context.Reservations
+                        .Include(r => r.ReservationTables)
+                        .Include(r => r.Guest)
+                        .AsNoTracking()
+                        .Where(r => r.Status == ReservationStatus.Confirmed)
+                        .OrderBy(r => r.ReservationTime)
+                        .ToListAsync(ct);
+                    var phoneMatches = candidates
+                        .Where(r => ReservationService.NormalizePhoneNumber(r.Guest?.PhoneNumber) == normalizedPhone)
+                        .ToList();
+                    preview = phoneMatches.FirstOrDefault(r => r.GetAssignedTableIds().Contains(id)) ?? phoneMatches.FirstOrDefault();
+                }
+            }
             if (preview != null)
             {
                 foreach (var tid in preview.GetAssignedTableIds()) lockIds.Add(tid);
@@ -269,6 +287,17 @@ public class TableService : ITableService
             }
 
             reservation.TableId = table.Id;
+            if (reservation.ReservationTables.Count > 0)
+            {
+                _context.ReservationTables.RemoveRange(reservation.ReservationTables.ToList());
+                reservation.ReservationTables.Clear();
+                reservation.ReservationTables.Add(new ReservationTable
+                {
+                    ReservationId = reservation.Id,
+                    TableId = table.Id,
+                    IsPrimary = true
+                });
+            }
         }
         else if (table.Status == TableStatus.LockedForPayment)
         {
