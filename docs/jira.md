@@ -1,32 +1,32 @@
-# Danh Sách Đối Chiếu Backend Theo Jira (Chưa Chuyển Done Trên Jira)
+# Danh Sách Đối Chiếu Backend Theo Jira (Đã Đồng Bộ Lên Jira)
 
-Tài liệu này lưu vết toàn bộ các hạng mục Backend đã hoàn thiện mã nguồn và kiểm thử tự động tại nhánh cục bộ nhưng giữ nguyên trạng thái gốc trên Jira (`https://tydui88.atlassian.net`) để nhóm chủ động cập nhật tiến độ sau.
+Tài liệu này lưu vết toàn bộ 21 hạng mục Backend đã hoàn thiện mã nguồn và kiểm thử tự động, đồng bộ trạng thái `Done` trên Jira (`https://tydui88.atlassian.net`) tính đến ngày 2026-11-23 (Sprint 4, 5, 6 đã đóng; Sprint 7 đang Active với `VIN-45` ở trạng thái `In Progress`).
 
 ## Bảng Theo Dõi Trạng Thái 21 Hạng Mục Backend
 
 | Đánh dấu lên Jira | Mã Jira | Epic | Hạng mục công việc | Phụ trách | Trạng thái trên Jira | Hạn chót | Trạng thái Code Local |
 | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | [x] | `VIN-10` | `VIN-24` | Xây dựng Middleware xử lý lỗi tập trung & Chuẩn hóa Response | Khánh Đặng | Done | 2026-11-15 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-17` | `VIN-27` | Backend: API Đặt bàn trực tuyến & Tích hợp cổng thanh toán VNPAY | Nguyễn Quyền | In Progress | 2026-11-29 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-18` | `VIN-27` | Backend: Background Workers giải phóng bàn quá hạn cọc 17 phút & Nhắc lịch đặt bàn trước 2 giờ | Nguyễn Quyền | In Progress | 2026-11-29 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-31` | `VIN-27` | Backend: API Hủy đặt bàn trực tuyến & Tự động hoàn tiền cọc | Nguyễn Quyền | In Progress | 2026-11-29 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-47` | `VIN-27` | Full-Stack: Gọi phục vụ từ QR E-Menu tại bàn & Thông báo thời gian thực cho Phục vụ (Phần Backend) | Khánh Đặng | In Progress | 2026-11-29 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-19` | `VIN-28` | Full-Stack: Quản trị cấu hình Sơ đồ bàn ăn trực quan theo khu vực (Phần Backend) | Khánh Đặng | In Progress | 2026-11-29 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-34` | `VIN-28` | Full-Stack: Quy trình Check-in nhận bàn cho khách đặt trước và khách vãng lai (Phần Backend) | Khánh Đặng | In Progress | 2026-12-06 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-22` | `VIN-28` | Full-Stack: Quy trình Điều chuyển bàn ăn / đổi bàn cho khách đang dùng bữa (Phần Backend) | Khánh Đặng | In Progress | 2026-12-06 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-20` | `VIN-29` | Backend & Client: Nhân viên phục vụ tạo đơn gọi món & ghi chú món ăn tại bàn (Phần Backend) | Nguyễn Hoàng Đạt | To Do | 2026-12-13 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-35` | `VIN-29` | Backend: Cập nhật & bổ sung món ăn vào đơn đang phục vụ | Nguyễn Quyền | To Do | 2026-12-13 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-36` | `VIN-29` | Real-time: Điều phối kênh SignalR KDS Bếp nhận vé thời gian thực & Worker giám sát SLA | Nguyễn Quyền | To Do | 2026-12-13 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-21` | `VIN-29` | Full-Stack: Nhân viên điều phối tại quầy Pass kiểm đĩa món & xác nhận ra món (Phần Backend) | Khánh Đặng | To Do | 2026-12-13 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-38` | `VIN-30` | Full-Stack: Nhân viên phục vụ gửi yêu cầu thanh toán từ bàn về thu ngân (Phần Backend) | Khánh Đặng | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-23` | `VIN-30` | Backend & Client: Xuất hóa đơn cấn trừ tiền cọc, tính phí dịch vụ 5%, VAT 10% (Phần Backend) | Nguyễn Quyền | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-39` | `VIN-30` | Full-Stack: Quản trị Thực đơn A La Carte, Set Menu (Tasting Menu), danh mục và trạng thái hết hàng (Phần Backend) | Nguyễn Quyền | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-40` | `VIN-30` | Full-Stack: Cơ chế duyệt hoàn tiền cọc thủ công ngoại lệ dành cho Quản lý (Phần Backend) | Khánh Đặng | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-41` | `VIN-30` | Full-Stack: Quản trị Tài khoản nhân sự nội bộ và phân quyền vai trò RBAC (Phần Backend) | Nguyễn Hoàng Đạt | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-42` | `VIN-30` | Full-Stack: Dashboard Báo cáo Doanh thu theo ca/ngày và thống kê món bán chạy (Phần Backend) | Nguyễn Hoàng Đạt | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-49` | `VIN-30` | Full-Stack: Đánh giá chất lượng dịch vụ sau bữa ăn (CSAT) & Worker tự động gửi khảo sát (Phần Backend) | Nguyễn Quyền | To Do | 2026-12-20 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-43` | `VIN-30` | QA & Verification: Kiểm thử tích hợp toàn trình luồng phục vụ khép kín | Nguyễn Quyền | To Do | 2026-12-24 | Đã hoàn thành Backend & Test |
-| [ ] | `VIN-44` | `VIN-30` | Performance & Infra: Tối ưu hóa hiệu năng, xử lý tải đồng thời và độ trễ SignalR | Khánh Đặng | To Do | 2026-12-24 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-17` | `VIN-27` | Backend: API Đặt bàn trực tuyến & Tích hợp cổng thanh toán VNPAY | Nguyễn Quyền | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-18` | `VIN-27` | Backend: Background Workers giải phóng bàn quá hạn cọc 17 phút & Nhắc lịch đặt bàn trước 2 giờ | Nguyễn Quyền | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-31` | `VIN-27` | Backend: API Hủy đặt bàn trực tuyến & Tự động hoàn tiền cọc | Nguyễn Quyền | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-47` | `VIN-27` | Full-Stack: Gọi phục vụ từ QR E-Menu tại bàn & Thông báo thời gian thực cho Phục vụ (Phần Backend) | Khánh Đặng | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-19` | `VIN-28` | Full-Stack: Quản trị cấu hình Sơ đồ bàn ăn trực quan theo khu vực (Phần Backend) | Khánh Đặng | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-34` | `VIN-28` | Full-Stack: Quy trình Check-in nhận bàn cho khách đặt trước và khách vãng lai (Phần Backend) | Khánh Đặng | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-22` | `VIN-28` | Full-Stack: Quy trình Điều chuyển bàn ăn / đổi bàn cho khách đang dùng bữa (Phần Backend) | Khánh Đặng | Done | 2026-11-29 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-20` | `VIN-29` | Backend & Client: Nhân viên phục vụ tạo đơn gọi món & ghi chú món ăn tại bàn (Phần Backend) | Nguyễn Hoàng Đạt | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-35` | `VIN-29` | Backend: Cập nhật & bổ sung món ăn vào đơn đang phục vụ | Nguyễn Quyền | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-36` | `VIN-29` | Real-time: Điều phối kênh SignalR KDS Bếp nhận vé thời gian thực & Worker giám sát SLA | Nguyễn Quyền | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-21` | `VIN-29` | Full-Stack: Nhân viên điều phối tại quầy Pass kiểm đĩa món & xác nhận ra món (Phần Backend) | Khánh Đặng | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-38` | `VIN-30` | Full-Stack: Nhân viên phục vụ gửi yêu cầu thanh toán từ bàn về thu ngân (Phần Backend) | Khánh Đặng | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-23` | `VIN-30` | Backend & Client: Xuất hóa đơn cấn trừ tiền cọc, tính phí dịch vụ 5%, VAT 10% (Phần Backend) | Nguyễn Quyền | Done | 2026-12-13 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-39` | `VIN-30` | Full-Stack: Quản trị Thực đơn A La Carte, Set Menu (Tasting Menu), danh mục và trạng thái hết hàng (Phần Backend) | Nguyễn Quyền | Done | 2026-12-20 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-40` | `VIN-30` | Full-Stack: Cơ chế duyệt hoàn tiền cọc thủ công ngoại lệ dành cho Quản lý (Phần Backend) | Khánh Đặng | Done | 2026-12-20 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-41` | `VIN-30` | Full-Stack: Quản trị Tài khoản nhân sự nội bộ và phân quyền vai trò RBAC (Phần Backend) | Nguyễn Hoàng Đạt | Done | 2026-12-20 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-42` | `VIN-30` | Full-Stack: Dashboard Báo cáo Doanh thu theo ca/ngày và thống kê món bán chạy (Phần Backend) | Nguyễn Hoàng Đạt | Done | 2026-12-20 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-49` | `VIN-30` | Full-Stack: Đánh giá chất lượng dịch vụ sau bữa ăn (CSAT) & Worker tự động gửi khảo sát (Phần Backend) | Nguyễn Quyền | Done | 2026-12-20 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-43` | `VIN-30` | QA & Verification: Kiểm thử tích hợp toàn trình luồng phục vụ khép kín | Nguyễn Quyền | Done | 2026-12-24 | Đã hoàn thành Backend & Test |
+| [x] | `VIN-44` | `VIN-30` | Performance & Infra: Tối ưu hóa hiệu năng, xử lý tải đồng thời và độ trễ SignalR | Khánh Đặng | Done | 2026-12-24 | Đã hoàn thành Backend & Test |
 
 ---
 
