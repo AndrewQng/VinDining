@@ -60,7 +60,7 @@ public class ServiceCallController : ApiControllerBase
     }
 
     [HttpPatch("{id}/complete")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:servicecall.handle")]
     public async Task<IActionResult> CompleteServiceCallAsync(Guid id, CancellationToken ct)
     {
         var active = await _serviceCallService.GetActiveServiceCallsAsync(ct);
@@ -81,7 +81,7 @@ public class ServiceCallController : ApiControllerBase
     }
 
     [HttpGet("active")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:servicecall.handle")]
     public async Task<IActionResult> GetActiveServiceCallsAsync(CancellationToken ct)
     {
         var result = await _serviceCallService.GetActiveServiceCallsAsync(ct);

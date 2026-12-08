@@ -4,7 +4,7 @@ namespace API.Controllers;
 
 [Route("api/admin/reservations")]
 [Route("api/manager/reservations")]
-[Authorize(Roles = "Admin,Manager")]
+[Authorize(Policy = "Permission:refund.manage")]
 public class AdminRefundController : ApiControllerBase
 {
     private readonly IRefundService _refundService;

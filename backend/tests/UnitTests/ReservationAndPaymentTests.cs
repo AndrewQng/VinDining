@@ -761,6 +761,8 @@ public class ReservationAndPaymentTests
     public async Task HttpEndpoints_EnforceReservationListPiiRbac_ValidateIpnAmount_AndExposeManagerRefundRoutes()
     {
         await using var factory = new ReservationTestApiFactory();
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await DatabaseSeeder.SeedRbacAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
         using var client = factory.CreateClient();
 
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/testing/seed", null)).StatusCode);
