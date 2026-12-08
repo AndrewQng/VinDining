@@ -4,7 +4,7 @@ namespace API.Controllers;
 
 [Route("api/admin/tables")]
 [Route("api/manager/tables")]
-[Authorize(Roles = "Admin,Manager")]
+[Authorize(Policy = "Permission:table.configure")]
 public class AdminTableController : ApiControllerBase
 {
     private readonly IAdminTableService _adminTableService;
