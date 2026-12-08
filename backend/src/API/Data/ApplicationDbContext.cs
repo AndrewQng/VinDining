@@ -23,6 +23,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, Applicati
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
     public DbSet<TastingMenu> TastingMenus => Set<TastingMenu>();
     public DbSet<TastingMenuItem> TastingMenuItems => Set<TastingMenuItem>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
