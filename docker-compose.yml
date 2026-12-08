@@ -1,0 +1,67 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-VinDining@2026!}"
+    ports:
+      - "${DB_PORT:-1433}:1433"
+    volumes:
+      - vindining_sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - vindining_net
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "${API_PORT:-5159}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      DB_CONNECTION_STRING: "Server=db,1433;Database=${DB_NAME:-VinDiningDb};User Id=sa;Password=${MSSQL_SA_PASSWORD:-VinDining@2026!};TrustServerCertificate=True;MultipleActiveResultSets=true"
+      JWT_SECRET: "${JWT_SECRET:-VinDiningDockerDevJwtSecretKey_ChangeInProd_32Chars!}"
+      JWT_ISSUER: "${JWT_ISSUER:-VinDining}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-VinDiningClient}"
+      JWT_EXPIRY_MINUTES: "${JWT_EXPIRY_MINUTES:-120}"
+      VNPAY_TMN_CODE: "${VNPAY_TMN_CODE:-DEMO_TMN_CODE}"
+      VNPAY_HASH_SECRET: "${VNPAY_HASH_SECRET:-DEMO_HASH_SECRET}"
+      VNPAY_BASE_URL: "${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}"
+      VNPAY_RETURN_URL: "${VNPAY_RETURN_URL:-http://localhost:3000/reservations/payment-result}"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - vindining_net
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: "${DOCKER_VITE_API_URL:-/api}"
+        VITE_SIGNALR_URL: "${DOCKER_VITE_SIGNALR_URL:-/hubs}"
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - vindining_net
+
+volumes:
+  vindining_sqlserver_data:
+
+networks:
+  vindining_net:
+    driver: bridge

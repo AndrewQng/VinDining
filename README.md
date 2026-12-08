@@ -90,3 +90,52 @@ VinDining/
    - Tự động áp dụng phí dịch vụ (5%), VAT (10%) và cấn trừ chính xác khoản tiền cọc đã trả (BR-03).
    - Quản lý (Manager) xử lý các trường hợp ngoại lệ hoàn cọc/tịch thu cọc có lưu vết phê duyệt (BR-05).
    - Dashboard báo cáo doanh thu, tần suất lấp đầy bàn và hiệu suất phục vụ.
+
+---
+
+## 🐳 Chạy hệ thống bằng Docker Compose
+
+### Yêu cầu
+- Docker Desktop (Windows/macOS) hoặc Docker Engine + Docker Compose v2 (Linux).
+
+### Cấu hình biến môi trường (tuỳ chọn)
+Hệ thống đã cấu hình sẵn giá trị mặc định cho môi trường phát triển trong `docker-compose.yml`. Nếu muốn tuỳ chỉnh cổng hoặc mật khẩu/khóa bí mật, tạo file `.env` tại thư mục gốc từ `.env.example`:
+
+```bash
+cp .env.example .env
+```
+
+### Khởi chạy toàn bộ hệ thống
+
+```bash
+docker compose up --build
+# Hoặc chạy nền:
+docker compose up -d --build
+```
+
+Khi khởi chạy lần đầu, service `db` sẽ khởi tạo SQL Server, sau đó `api` tự động chạy EF Core Migrations và seed dữ liệu mẫu (`DatabaseSeeder`).
+
+### Địa chỉ truy cập sau khi chạy
+- **Frontend Web**: `http://localhost:3000`
+- **Swagger UI**: `http://localhost:5159/swagger`
+- **API Health**: `http://localhost:5159/api/health`
+- **SQL Server**: `localhost:1433`
+
+### Tài khoản demo được tự động seed
+Mật khẩu chung cho tất cả tài khoản: `VinDining@2026`
+- `long.dh`: Admin
+- `mai.tt`: Waitstaff (Phục vụ bàn)
+- `quan.lm`: Expediter (Điều phối viên)
+- `ha.pt`: Cashier (Thu ngân)
+
+### Kiến trúc container
+- `db` (`mcr.microsoft.com/mssql/server:2022-latest`): SQL Server 2022, lưu dữ liệu bền vững vào named volume `vindining_sqlserver_data`.
+- `api` (`backend/Dockerfile`): ASP.NET Core 9.0 Web API chạy cổng `8080` trong container (ánh xạ ra `5159`), kết nối `db` sau khi `db` đạt trạng thái `healthy`.
+- `web` (`frontend/Dockerfile` + `frontend/nginx.conf`): React SPA build tĩnh phục vụ bởi Nginx cổng `80` (ánh xạ ra `3000`), reverse-proxy `/api/` và `/hubs/` (WebSocket SignalR) sang `http://api:8080`.
+- Cả 3 service giao tiếp nội bộ qua custom bridge network `vindining_net`.
+
+### Kiểm chứng dữ liệu bền vững & các lệnh thường dùng
+- Kiểm tra trạng thái service: `docker compose ps`
+- Xem log realtime: `docker compose logs -f`
+- Dừng container nhưng **giữ nguyên dữ liệu** trên named volume `vindining_sqlserver_data`: `docker compose down`
+- Dừng container và **xóa toàn bộ volume dữ liệu** để reset về trạng thái seed ban đầu: `docker compose down -v`
