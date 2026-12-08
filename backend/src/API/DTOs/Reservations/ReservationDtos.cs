@@ -10,7 +10,8 @@ public record CreateReservationDto(
     string? Note = null,
     Guid? TastingMenuId = null,
     Guid? PreOrderedTastingMenuId = null,
-    string? PaymentMethod = null
+    string? PaymentMethod = null,
+    List<Guid>? TableIds = null
 );
 
 public record CreateReservationResultDto(
@@ -22,7 +23,9 @@ public record CreateReservationResultDto(
     string TableNumber = "",
     Guid? PreOrderedTastingMenuId = null,
     string? PreOrderedTastingMenuName = null,
-    ReservationDetailDto? Reservation = null
+    ReservationDetailDto? Reservation = null,
+    List<Guid>? TableIds = null,
+    List<string>? TableNumbers = null
 )
 {
     public DateTime ExpiresAt => ExpireAt;
@@ -50,13 +53,16 @@ public record SlotTableAvailabilityDto(
     string Availability,
     int PosX,
     int PosY,
-    bool IsSelectable
+    bool IsSelectable,
+    bool IsCombinable = false
 );
 
 public record AvailableSlotGroupDto(
     string Time,
     List<AvailableTableDto> AvailableTables,
-    List<SlotTableAvailabilityDto> ZoneTables
+    List<SlotTableAvailabilityDto> ZoneTables,
+    int TotalAvailableCapacity = 0,
+    bool CanAccommodateParty = false
 );
 
 public record GuestProfileDto(
@@ -103,7 +109,10 @@ public record ReservationDetailDto(
     string? CancelledReason = null,
     DateTime? HoldExpiresAt = null,
     DateTime? ReminderSentAt = null,
-    string GuestStatus = ""
+    string GuestStatus = "",
+    List<Guid>? TableIds = null,
+    List<string>? TableNumbers = null,
+    int? CombinedCapacity = null
 )
 {
     public string GuestPhone => PhoneNumber;

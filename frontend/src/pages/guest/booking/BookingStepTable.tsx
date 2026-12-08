@@ -1,5 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BOOKING_TIMES } from '../bookingState'
+import {
+  BOOKING_TIMES,
+  getSelectedTablesCapacity,
+  MAX_MULTI_TABLES,
+  suggestTableCombination,
+  type SelectedTableItem,
+} from '../bookingState'
 import { GuestRoomPlan } from '@/components/floor-plan/GuestRoomPlan'
 import {
   GUEST_AVAILABILITY_LABELS,
@@ -13,6 +19,8 @@ import { cn } from '@/lib/utils'
 import type { SlotTableDto, TableZone } from '@/types'
 import {
   BOOKING_ZONES,
+  canZoneAccommodateParty,
+  countCombinableTables,
   countFreeTables,
   getZoneTables,
   useBookingAvailability,
@@ -29,19 +37,23 @@ export interface BookingStepTableProps {
   partySize: number
   zone: TableZone
   selectedTableId: string | null
+  selectedTables: SelectedTableItem[]
   onSelectTable: (table: SlotTableDto) => void
+  onSelectTables: (tables: SelectedTableItem[]) => void
   onChangeZone: (zone: TableZone) => void
   onChangeTime: (time: string) => void
 }
 
-/** G1.2 Chọn bàn: the zone's real floor plan, fitted so every table is on screen. */
+/** G1.2 Chọn bàn: the zone's real floor plan, supporting both single and multi-table selection. */
 export function BookingStepTable({
   date,
   time,
   partySize,
   zone,
   selectedTableId,
+  selectedTables,
   onSelectTable,
+  onSelectTables,
   onChangeZone,
   onChangeTime,
 }: BookingStepTableProps) {
@@ -52,6 +64,8 @@ export function BookingStepTable({
   const viewportH = useStableViewportHeight()
   const planRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState({ width: 0, top: 0 })
+  const [manualMultiMode, setManualMultiMode] = useState(() => selectedTables.length > 1)
+  const [limitMessage, setLimitMessage] = useState<string | null>(null)
 
   useLayoutEffect(() => {
     const el = planRef.current
@@ -85,17 +99,93 @@ export function BookingStepTable({
     : Math.min(availH, 360)
 
   const layout = layouts?.[zone] ?? null
+  const zoneTables = slots ? getZoneTables(slots, time, zone) : []
   const freeHere = slots ? countFreeTables(slots, time, zone) : 0
+  const combinableHere = slots ? countCombinableTables(slots, time, zone) : 0
+  const canAccommodateHere = slots ? canZoneAccommodateParty(slots, time, zone, partySize) : false
+  const requiresMultiTable = freeHere === 0 && canAccommodateHere
+  const isMultiMode = requiresMultiTable || manualMultiMode || selectedTables.length > 1
+  const maxTablesAllowed = Math.min(MAX_MULTI_TABLES, Math.max(1, partySize))
+  const selectedCapacity = getSelectedTablesCapacity(selectedTables)
+  const seatsRemaining = Math.max(0, partySize - selectedCapacity)
+
   const otherTimes = slots
     ? BOOKING_TIMES.filter((t) => t !== time)
-        .map((t) => ({ time: t, count: countFreeTables(slots, t, zone) }))
-        .filter((s) => s.count > 0)
+        .map((t) => ({
+          time: t,
+          count: countFreeTables(slots, t, zone),
+          canCombine: canZoneAccommodateParty(slots, t, zone, partySize),
+        }))
+        .filter((s) => s.count > 0 || s.canCombine)
     : []
+
+  const handlePickTable = (table: SlotTableDto) => {
+    setLimitMessage(null)
+    if (!isMultiMode) {
+      onSelectTable(table)
+      return
+    }
+    const exists = selectedTables.some((t) => t.id === table.id)
+    if (exists) {
+      onSelectTables(selectedTables.filter((t) => t.id !== table.id))
+      return
+    }
+    if (selectedTables.length >= maxTablesAllowed) {
+      setLimitMessage(`Mỗi đơn trực tuyến chỉ chọn tối đa ${maxTablesAllowed} bàn.`)
+      return
+    }
+    onSelectTables([
+      ...selectedTables,
+      { id: table.id, tableNumber: table.tableNumber, capacity: table.capacity },
+    ])
+  }
+
+  const handleSuggestCombo = () => {
+    setLimitMessage(null)
+    const suggested = suggestTableCombination(zoneTables, partySize, maxTablesAllowed)
+    if (suggested.length > 0) {
+      onSelectTables(
+        suggested.map((t) => ({
+          id: t.id,
+          tableNumber: t.tableNumber,
+          capacity: t.capacity,
+        }))
+      )
+    }
+  }
 
   return (
     <Card className="bg-surface/95 backdrop-blur-md space-y-4" data-testid="booking-step-table">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-base font-semibold text-accent">Chọn bàn</h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-base font-semibold text-accent">Chọn bàn</h2>
+          {combinableHere >= 2 && partySize >= 2 && !requiresMultiTable && (
+            <button
+              type="button"
+              aria-pressed={isMultiMode}
+              data-testid="toggle-multi-table"
+              onClick={() => {
+                setLimitMessage(null)
+                if (isMultiMode) {
+                  setManualMultiMode(false)
+                  if (selectedTables.length > 1) {
+                    onSelectTables([])
+                  }
+                } else {
+                  setManualMultiMode(true)
+                }
+              }}
+              className={cn(
+                'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                isMultiMode
+                  ? 'border-primary bg-primary/15 text-accent'
+                  : 'border-line bg-card text-ink-muted hover:text-ink'
+              )}
+            >
+              {isMultiMode ? 'Đang bật: Đặt nhiều bàn' : 'Đặt nhiều bàn / Ghép bàn'}
+            </button>
+          )}
+        </div>
         <div
           role="group"
           aria-label="Khu vực"
@@ -103,13 +193,17 @@ export function BookingStepTable({
         >
           {BOOKING_ZONES.map((z) => {
             const count = slots ? countFreeTables(slots, time, z) : null
+            const canZoneFit = slots ? canZoneAccommodateParty(slots, time, z, partySize) : false
             const active = z === zone
             return (
               <button
                 key={z}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onChangeZone(z)}
+                onClick={() => {
+                  setLimitMessage(null)
+                  onChangeZone(z)
+                }}
                 data-testid={`table-zone-${z}`}
                 className={cn(
                   'flex flex-col items-center justify-center rounded-md px-2 py-1.5 transition-colors duration-150 cursor-pointer',
@@ -120,13 +214,69 @@ export function BookingStepTable({
               >
                 <span className="text-sm font-medium leading-5">{TABLE_ZONE_LABELS[z]}</span>
                 <span className="text-[11px] leading-4 tabular-nums text-ink-muted">
-                  {count === null ? ' ' : count > 0 ? `${count} bàn trống` : 'Hết bàn'}
+                  {count === null
+                    ? ' '
+                    : count > 0
+                      ? `${count} bàn trống`
+                      : canZoneFit
+                        ? 'Ghép bàn'
+                        : 'Hết bàn'}
                 </span>
               </button>
             )
           })}
         </div>
       </div>
+
+      {isMultiMode && canAccommodateHere && (
+        <div
+          data-testid="multi-table-bar"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/40 bg-card/90 px-3.5 py-2.5 text-xs"
+        >
+          <div className="space-y-0.5">
+            <p className="font-semibold text-ink">
+              {selectedTables.length > 0
+                ? `Đã chọn: ${selectedTables.map((t) => t.tableNumber).join(' + ')} · ${selectedCapacity}/${partySize} ghế`
+                : `Chọn từ 1–${maxTablesAllowed} bàn trống cùng khu vực cho ${partySize} khách`}
+            </p>
+            <p className={cn(seatsRemaining === 0 && selectedTables.length > 0 ? 'text-success' : 'text-ink-muted')}>
+              {limitMessage
+                ? limitMessage
+                : selectedTables.length === 0
+                  ? requiresMultiTable
+                    ? 'Khu vực này không có bàn đơn đủ chỗ — vui lòng ghép nhiều bàn.'
+                    : 'Bạn có thể chạm nhiều bàn trên sơ đồ để gộp chung một mã đặt bàn.'
+                  : seatsRemaining > 0
+                    ? `Cần chọn thêm ít nhất ${seatsRemaining} ghế để đủ chỗ.`
+                    : 'Đã đủ sức chứa cho đoàn — bạn có thể tiếp tục.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-testid="suggest-combo-btn"
+              onClick={handleSuggestCombo}
+            >
+              Gợi ý ghép bàn
+            </Button>
+            {selectedTables.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setLimitMessage(null)
+                  onSelectTables([])
+                }}
+              >
+                Bỏ chọn
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <div
         ref={planRef}
@@ -148,7 +298,9 @@ export function BookingStepTable({
           <GuestRoomPlan
             layout={layout}
             selectedId={selectedTableId}
-            onSelect={onSelectTable}
+            selectedIds={selectedTables.map((t) => t.id)}
+            multiSelect={isMultiMode}
+            onSelect={handlePickTable}
             ariaLabel={`Sơ đồ bàn ${TABLE_ZONE_LABELS[zone]}`}
           />
         ) : (
@@ -157,7 +309,7 @@ export function BookingStepTable({
       </div>
 
       <div className="min-h-10 flex items-center">
-        {slots && freeHere === 0 ? (
+        {slots && !canAccommodateHere ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2" role="status">
             <p className="text-sm text-ink">
               Hết bàn cho {partySize} khách lúc {time}.
@@ -169,7 +321,7 @@ export function BookingStepTable({
                 size="sm"
                 onClick={() => onChangeTime(s.time)}
               >
-                {s.time} · {s.count} bàn
+                {s.time} · {s.count > 0 ? `${s.count} bàn` : 'Ghép bàn'}
               </Button>
             ))}
           </div>
@@ -179,9 +331,14 @@ export function BookingStepTable({
             className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-muted"
           >
             <LegendItem state="selected" label="Bàn bạn chọn" />
-            <LegendItem state="available" label={GUEST_AVAILABILITY_LABELS.available} />
+            <LegendItem
+              state="available"
+              label={isMultiMode ? 'Trống (chọn để ghép)' : GUEST_AVAILABILITY_LABELS.available}
+            />
             <LegendItem state="taken" label={GUEST_AVAILABILITY_LABELS.taken} />
-            <LegendItem state="tooSmall" label={GUEST_AVAILABILITY_LABELS.tooSmall} />
+            {!isMultiMode && (
+              <LegendItem state="tooSmall" label={GUEST_AVAILABILITY_LABELS.tooSmall} />
+            )}
           </ul>
         )}
       </div>

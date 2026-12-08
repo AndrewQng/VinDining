@@ -808,16 +808,18 @@ public class OrderService : IOrderService
             return explicitRes;
         }
 
-        // Automatically bind to checked-in or active confirmed reservation on this table that hasn't been settled yet
-        var settledReservationIds = await _context.Orders
-            .Where(o => o.TableId == table.Id && o.ReservationId != null && o.Status == OrderStatus.Completed)
+        // Automatically bind to checked-in or active confirmed reservation on this table (including multi-table bookings) that hasn't been bound/settled yet
+        var boundOrSettledReservationIds = await _context.Orders
+            .Where(o => o.ReservationId != null &&
+                        (o.Status == OrderStatus.Completed || o.Status == OrderStatus.Processing))
             .Select(o => o.ReservationId!.Value)
+            .Distinct()
             .ToListAsync(ct);
 
         var checkedIn = await _context.Reservations
-            .Where(r => r.TableId == table.Id &&
+            .Where(r => (r.TableId == table.Id || r.ReservationTables.Any(rt => rt.TableId == table.Id)) &&
                         r.Status == ReservationStatus.Completed &&
-                        !settledReservationIds.Contains(r.Id))
+                        !boundOrSettledReservationIds.Contains(r.Id))
             .OrderByDescending(r => r.ReservationTime)
             .FirstOrDefaultAsync(ct);
 
@@ -826,9 +828,9 @@ public class OrderService : IOrderService
 
         var now = DateTime.UtcNow;
         var confirmed = await _context.Reservations
-            .Where(r => r.TableId == table.Id &&
+            .Where(r => (r.TableId == table.Id || r.ReservationTables.Any(rt => rt.TableId == table.Id)) &&
                         r.Status == ReservationStatus.Confirmed &&
-                        !settledReservationIds.Contains(r.Id) &&
+                        !boundOrSettledReservationIds.Contains(r.Id) &&
                         (table.Status == TableStatus.Reserved ||
                          (r.ReservationTime >= now.AddHours(-4) && r.ReservationTime <= now.AddHours(4))))
             .OrderBy(r => r.ReservationTime)

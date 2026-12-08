@@ -1042,4 +1042,166 @@ public class ReservationAndPaymentTests
         Assert.NotNull(persisted);
         Assert.False(persisted!.IsActive);
     }
+
+    [Fact]
+    public async Task MultiTableReservation_LocksConfirmsAndChecksInAllAssignedTables()
+    {
+        using var context = CreateContext();
+        var notifier = new RecordingTableNotifier();
+        var gateway = new RecordingPaymentGateway();
+        var tableLock = new TableConcurrencyLock();
+        var reservationService = new ReservationService(context, gateway, notifier, tableLock);
+        var tableService = new TableService(context, notifier, tableLock);
+
+        var t1 = new Table { TableNumber = "M-01", Capacity = 6, Zone = TableZone.MainHall, Status = TableStatus.Available };
+        var t2 = new Table { TableNumber = "M-02", Capacity = 6, Zone = TableZone.MainHall, Status = TableStatus.Available };
+        await context.Tables.AddRangeAsync(t1, t2);
+        await context.SaveChangesAsync();
+
+        var slotTime = DateTime.UtcNow.AddHours(2);
+        var created = await reservationService.CreateReservationAsync(new CreateReservationDto(
+            "Đoàn Công Ty A",
+            "0909111222",
+            "group@vindining.vn",
+            t1.Id,
+            slotTime,
+            PartySize: 10,
+            Note: "Ngồi gần nhau",
+            TableIds: new List<Guid> { t1.Id, t2.Id }));
+
+        Assert.Equal("M-01 + M-02", created.TableNumber);
+        Assert.Equal(5_000_000m, created.DepositAmount);
+        Assert.NotNull(created.Reservation);
+        Assert.Equal(2, created.Reservation!.TableIds!.Count);
+        Assert.Equal(12, created.Reservation.CombinedCapacity);
+
+        // Both tables locked for payment
+        Assert.Equal(TableStatus.LockedForPayment, (await context.Tables.FindAsync(t1.Id))!.Status);
+        Assert.Equal(TableStatus.LockedForPayment, (await context.Tables.FindAsync(t2.Id))!.Status);
+
+        // Another guest cannot book secondary table M-02 in the same slot
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            reservationService.CreateReservationAsync(new CreateReservationDto(
+                "Khách Xung Đột",
+                "0909333444",
+                "conflict@vindining.vn",
+                t2.Id,
+                slotTime.AddMinutes(30),
+                PartySize: 4)));
+
+        // Confirm deposit -> both tables become Reserved
+        await reservationService.ConfirmDepositAsync(new ConfirmDepositDto(created.BookingCode, "TXN-MULTI-1"));
+        Assert.Equal(TableStatus.Reserved, (await context.Tables.FindAsync(t1.Id))!.Status);
+        Assert.Equal(TableStatus.Reserved, (await context.Tables.FindAsync(t2.Id))!.Status);
+
+        // Check-in from secondary table M-02 -> both tables become Occupied
+        var checkedIn = await tableService.CheckInReservationAsync(t2.Id, new CheckInDto(BookingCode: created.BookingCode));
+        Assert.True(checkedIn);
+
+        var updatedT1 = await context.Tables.FindAsync(t1.Id);
+        var updatedT2 = await context.Tables.FindAsync(t2.Id);
+        Assert.Equal(TableStatus.Occupied, updatedT1!.Status);
+        Assert.Equal(TableStatus.Occupied, updatedT2!.Status);
+        Assert.Equal(10, (updatedT1.CurrentGuestCount ?? 0) + (updatedT2.CurrentGuestCount ?? 0));
+    }
+
+    [Fact]
+    public async Task MultiTableReservation_RejectsDifferentZones_AndExceedingMaxTables()
+    {
+        using var context = CreateContext();
+        var reservationService = new ReservationService(context, new RecordingPaymentGateway(), new RecordingTableNotifier());
+
+        var mainTables = Enumerable.Range(1, 5)
+            .Select(i => new Table { TableNumber = $"MZ-0{i}", Capacity = 4, Zone = TableZone.MainHall, Status = TableStatus.Available })
+            .ToList();
+        var vipTable = new Table { TableNumber = "VZ-01", Capacity = 6, Zone = TableZone.VIP, Status = TableStatus.Available };
+        await context.Tables.AddRangeAsync(mainTables);
+        await context.Tables.AddAsync(vipTable);
+        await context.SaveChangesAsync();
+
+        var slotTime = DateTime.UtcNow.AddHours(6);
+
+        // Cross-zone rejected
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reservationService.CreateReservationAsync(new CreateReservationDto(
+                "Cross Zone",
+                "0908111222",
+                "cz@vindining.vn",
+                mainTables[0].Id,
+                slotTime,
+                PartySize: 8,
+                TableIds: new List<Guid> { mainTables[0].Id, vipTable.Id })));
+
+        // More than 4 tables rejected
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reservationService.CreateReservationAsync(new CreateReservationDto(
+                "Too Many Tables",
+                "0908111333",
+                "tm@vindining.vn",
+                mainTables[0].Id,
+                slotTime,
+                PartySize: 18,
+                TableIds: mainTables.Select(t => t.Id).ToList())));
+
+        // Insufficient combined capacity rejected
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            reservationService.CreateReservationAsync(new CreateReservationDto(
+                "Too Small Combo",
+                "0908111444",
+                "ts@vindining.vn",
+                mainTables[0].Id,
+                slotTime,
+                PartySize: 10,
+                TableIds: new List<Guid> { mainTables[0].Id, mainTables[1].Id })));
+    }
+
+    [Fact]
+    public async Task MultiTableReservation_CancelAndExpiry_ReleaseAllAssignedTables()
+    {
+        using var context = CreateContext();
+        var notifier = new RecordingTableNotifier();
+        var gateway = new RecordingPaymentGateway();
+        var tableLock = new TableConcurrencyLock();
+        var reservationService = new ReservationService(context, gateway, notifier, tableLock);
+        var expiryService = new ExpiredReservationLockService(context, notifier, tableLock);
+
+        var c1 = new Table { TableNumber = "C-03", Capacity = 4, Zone = TableZone.Balcony, Status = TableStatus.Available };
+        var c2 = new Table { TableNumber = "C-04", Capacity = 4, Zone = TableZone.Balcony, Status = TableStatus.Available };
+        await context.Tables.AddRangeAsync(c1, c2);
+        await context.SaveChangesAsync();
+
+        // 1. Early cancel releases both Balcony tables
+        var booking = await reservationService.CreateReservationAsync(new CreateReservationDto(
+            "Balcony Party",
+            "0907555666",
+            "balcony@vindining.vn",
+            c1.Id,
+            DateTime.UtcNow.AddHours(6),
+            PartySize: 6,
+            TableIds: new List<Guid> { c1.Id, c2.Id }));
+        await reservationService.ConfirmDepositAsync(new ConfirmDepositDto(booking.BookingCode, "TXN-BAL-1"));
+
+        var cancelled = await reservationService.CancelReservationAsync(new CancelReservationDto(booking.BookingCode, "Đổi kế hoạch"));
+        Assert.True(cancelled.IsRefunded);
+        Assert.Equal(TableStatus.Available, (await context.Tables.FindAsync(c1.Id))!.Status);
+        Assert.Equal(TableStatus.Available, (await context.Tables.FindAsync(c2.Id))!.Status);
+
+        // 2. Expired hold (>17m) releases both tables
+        var expiring = await reservationService.CreateReservationAsync(new CreateReservationDto(
+            "Expiring Party",
+            "0907555777",
+            "exp@vindining.vn",
+            c1.Id,
+            DateTime.UtcNow.AddHours(3),
+            PartySize: 6,
+            TableIds: new List<Guid> { c1.Id, c2.Id }));
+        var resEntity = await context.Reservations.FirstAsync(r => r.Id == expiring.ReservationId);
+        resEntity.CreatedAt = DateTime.UtcNow.AddMinutes(-20);
+        await context.SaveChangesAsync();
+
+        var released = await expiryService.ReleaseExpiredLocksAsync();
+        Assert.Equal(1, released);
+        Assert.Equal(TableStatus.Available, (await context.Tables.FindAsync(c1.Id))!.Status);
+        Assert.Equal(TableStatus.Available, (await context.Tables.FindAsync(c2.Id))!.Status);
+    }
 }

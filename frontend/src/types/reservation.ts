@@ -44,6 +44,9 @@ export interface ReservationDto {
   guest: GuestDto
   tableId: string
   tableNumber: string
+  tableIds?: string[]
+  tableNumbers?: string[]
+  combinedCapacity?: number | null
   zone: TableZone
   reservationTime: string
   partySize: number
@@ -64,6 +67,7 @@ export interface ReservationDto {
 /** Payload for POST /api/reservations. */
 export interface CreateReservationRequest {
   tableId: string
+  tableIds?: string[]
   reservationTime: string
   partySize: number
   preOrderedTastingMenuId: string | null
@@ -132,6 +136,7 @@ export interface SlotTableDto {
   posX: number
   posY: number
   isSelectable: boolean
+  isCombinable?: boolean
 }
 
 /** Available table slot returned by GET /api/reservations/available-slots. */
@@ -146,4 +151,6 @@ export interface AvailableSlotDto {
     posY: number
   }[]
   zoneTables?: SlotTableDto[]
+  totalAvailableCapacity?: number
+  canAccommodateParty?: boolean
 }

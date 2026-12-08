@@ -12,6 +12,7 @@ public interface IApplicationDbContext
     DbSet<Category> Categories { get; }
     DbSet<MenuItem> MenuItems { get; }
     DbSet<Reservation> Reservations { get; }
+    DbSet<ReservationTable> ReservationTables { get; }
     DbSet<Deposit> Deposits { get; }
     DbSet<Order> Orders { get; }
     DbSet<OrderItem> OrderItems { get; }

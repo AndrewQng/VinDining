@@ -15,11 +15,14 @@ export interface GuestPlanTable {
   posY: number
   availability: GuestTableAvailability
   isSelectable: boolean
+  isCombinable?: boolean
 }
 
 export interface GuestRoomPlanProps<T extends GuestPlanTable> {
   layout: RoomLayout<T>
   selectedId: string | null
+  selectedIds?: string[]
+  multiSelect?: boolean
   onSelect: (table: T) => void
   ariaLabel: string
 }
@@ -27,19 +30,28 @@ export interface GuestRoomPlanProps<T extends GuestPlanTable> {
 const LABEL_FONT = 11
 const LABEL_CHAR_W = 6.4
 
-/** G1.2 guest floor plan: the room with its landmarks and one radio button per table. */
+/** G1.2 guest floor plan: the room with its landmarks and single or multi-table selection. */
 export function GuestRoomPlan<T extends GuestPlanTable>({
   layout,
   selectedId,
+  selectedIds,
+  multiSelect = false,
   onSelect,
   ariaLabel,
 }: GuestRoomPlanProps<T>) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const selectable = layout.tables.filter((p) => p.table.isSelectable)
-  const tabStopId =
-    (selectedId && selectable.some((p) => p.table.id === selectedId) && selectedId) ||
-    selectable[0]?.table.id ||
-    null
+  const selectedSet = new Set(
+    selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : selectedId
+        ? [selectedId]
+        : []
+  )
+  const canPick = (t: T) =>
+    multiSelect ? t.availability !== 'taken' : t.isSelectable
+  const selectable = layout.tables.filter((p) => canPick(p.table))
+  const firstSelected = selectable.find((p) => selectedSet.has(p.table.id))
+  const tabStopId = firstSelected?.table.id || selectable[0]?.table.id || null
 
   const moveFocus = (from: PlacedTable<T>, e: KeyboardEvent<HTMLButtonElement>) => {
     const dirs: Record<string, [number, number]> = {
@@ -74,7 +86,7 @@ export function GuestRoomPlan<T extends GuestPlanTable>({
 
   return (
     <div
-      role="radiogroup"
+      role={multiSelect ? 'group' : 'radiogroup'}
       aria-label={ariaLabel}
       data-testid="guest-room"
       data-orientation={layout.orientation}
@@ -146,7 +158,9 @@ export function GuestRoomPlan<T extends GuestPlanTable>({
         <TableButton
           key={p.table.id}
           placed={p}
-          selected={p.table.id === selectedId}
+          selected={selectedSet.has(p.table.id)}
+          pickable={canPick(p.table)}
+          multiSelect={multiSelect}
           tabbable={p.table.id === tabStopId}
           onSelect={onSelect}
           onArrow={moveFocus}
@@ -224,6 +238,8 @@ function PlanLabel({
 function TableButton<T extends GuestPlanTable>({
   placed,
   selected,
+  pickable,
+  multiSelect,
   tabbable,
   onSelect,
   onArrow,
@@ -231,17 +247,22 @@ function TableButton<T extends GuestPlanTable>({
 }: {
   placed: PlacedTable<T>
   selected: boolean
+  pickable: boolean
+  multiSelect: boolean
   tabbable: boolean
   onSelect: (table: T) => void
   onArrow: (from: PlacedTable<T>, e: KeyboardEvent<HTMLButtonElement>) => void
   buttonRef: (el: HTMLButtonElement | null) => void
 }) {
   const { table, box, surface, chairs } = placed
-  const status = GUEST_AVAILABILITY_LABELS[table.availability]
+  const status =
+    multiSelect && table.availability === 'tooSmall'
+      ? 'Có thể ghép bàn'
+      : GUEST_AVAILABILITY_LABELS[table.availability]
   const compact = Math.min(surface.w, surface.h) < 40
   const state = selected
     ? 'selected'
-    : table.isSelectable
+    : pickable
       ? 'available'
       : table.availability === 'tooSmall'
         ? 'tooSmall'
@@ -251,11 +272,11 @@ function TableButton<T extends GuestPlanTable>({
     <button
       ref={buttonRef}
       type="button"
-      role="radio"
+      role={multiSelect ? 'checkbox' : 'radio'}
       aria-checked={selected}
       aria-label={`Bàn ${table.tableNumber}, ${table.capacity} ghế, ${status}`}
       title={`Bàn ${table.tableNumber} · ${status}`}
-      disabled={!table.isSelectable}
+      disabled={!pickable}
       tabIndex={tabbable ? 0 : -1}
       onClick={() => onSelect(table)}
       onKeyDown={(e) => onArrow(placed, e)}
@@ -264,7 +285,7 @@ function TableButton<T extends GuestPlanTable>({
       className={cn(
         'group absolute rounded-lg outline-none',
         'focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]',
-        table.isSelectable ? 'cursor-pointer' : 'cursor-not-allowed'
+        pickable ? 'cursor-pointer' : 'cursor-not-allowed'
       )}
       style={rectStyle(box)}
     >

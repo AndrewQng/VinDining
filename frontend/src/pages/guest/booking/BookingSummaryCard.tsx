@@ -46,9 +46,12 @@ export function BookingSummaryCard({
   const dateText = formatDate(draft.date)
   const guestsText = `${draft.partySize} khách`
   const zoneText = TABLE_ZONE_LABELS[draft.zone]
-  const tableText = draft.tableNumber
-    ? `Bàn ${draft.tableNumber} (${draft.tableCapacity} ghế)`
-    : 'Chưa chọn'
+  const tableText =
+    draft.selectedTables.length > 0
+      ? `Bàn ${draft.selectedTables.map((t) => t.tableNumber).join(' + ')} (${draft.selectedTables.reduce((s, t) => s + t.capacity, 0)} ghế)`
+      : draft.tableNumber
+        ? `Bàn ${draft.tableNumber} (${draft.tableCapacity} ghế)`
+        : 'Chưa chọn'
   const menuText = selectedSet
     ? selectedSet.name
     : draft.step === 'time-zone' || draft.step === 'table'
