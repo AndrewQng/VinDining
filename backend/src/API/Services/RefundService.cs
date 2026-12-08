@@ -36,6 +36,8 @@ public class RefundService : IRefundService
         var reservation = await _context.Reservations
             .Include(r => r.Deposit)
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Orders)
                 .ThenInclude(o => o.Invoice)
             .FirstOrDefaultAsync(r => r.Id == reservationId, ct);
@@ -43,7 +45,8 @@ public class RefundService : IRefundService
         if (reservation == null)
             throw new KeyNotFoundException($"Không tìm thấy đơn đặt bàn {reservationId}.");
 
-        await using var lockHandle = await _tableLock.AcquireAsync(reservation.TableId, ct);
+        var assignedTables = reservation.GetAssignedTables();
+        await using var lockHandle = await _tableLock.AcquireManyAsync(reservation.GetAssignedTableIds(), ct);
 
         if (reservation.Status == ReservationStatus.Completed)
             throw new InvalidOperationException("Đơn đặt bàn đã hoàn tất nhận bàn, không thể hoàn tiền cọc thủ công.");
@@ -88,39 +91,37 @@ public class RefundService : IRefundService
             reservation.CancelledReason = TruncateReason(
                 ReservationGuestStatus.BuildRefundRejectedReason(reservation.CancelledReason, effectiveNote));
 
-            TableStatus? rejectReleaseNotify = null;
+            var rejectReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
             if (reservation.Status != ReservationStatus.Cancelled)
             {
                 reservation.Status = ReservationStatus.Cancelled;
                 reservation.CancelledAt ??= now;
 
-                if (reservation.Table != null &&
-                    (reservation.Table.Status == TableStatus.Reserved || reservation.Table.Status == TableStatus.LockedForPayment))
+                foreach (var t in assignedTables.Where(t => t.Status == TableStatus.Reserved || t.Status == TableStatus.LockedForPayment))
                 {
                     var nextStatus = await ReservationService.ResolveSafeTableStatusAfterReleaseAsync(
                         _context,
-                        reservation.Table,
+                        t,
                         new[] { reservation.Id },
                         now,
                         ct);
 
-                    if (reservation.Table.Status != nextStatus)
+                    if (t.Status != nextStatus)
                     {
-                        reservation.Table.Status = nextStatus;
-                        rejectReleaseNotify = nextStatus;
+                        t.Status = nextStatus;
+                        rejectReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
                     }
                 }
             }
 
             await _context.SaveChangesAsync(ct);
 
-            if (rejectReleaseNotify.HasValue && reservation.Table != null && _tableNotifier != null)
+            if (_tableNotifier != null)
             {
-                await _tableNotifier.NotifyTableStatusChangedAsync(
-                    reservation.Table.Id,
-                    reservation.Table.TableNumber,
-                    rejectReleaseNotify.Value,
-                    ct);
+                foreach (var n in rejectReleaseNotify)
+                {
+                    await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
+                }
             }
 
             return true;
@@ -152,33 +153,31 @@ public class RefundService : IRefundService
             reservation.CancelledAt ??= now;
         }
 
-        TableStatus? approveReleaseNotify = null;
-        if (reservation.Table != null &&
-            (reservation.Table.Status == TableStatus.Reserved || reservation.Table.Status == TableStatus.LockedForPayment))
+        var approveReleaseNotify = new List<(Guid Id, string Number, TableStatus Status)>();
+        foreach (var t in assignedTables.Where(t => t.Status == TableStatus.Reserved || t.Status == TableStatus.LockedForPayment))
         {
             var nextStatus = await ReservationService.ResolveSafeTableStatusAfterReleaseAsync(
                 _context,
-                reservation.Table,
+                t,
                 new[] { reservation.Id },
                 now,
                 ct);
 
-            if (reservation.Table.Status != nextStatus)
+            if (t.Status != nextStatus)
             {
-                reservation.Table.Status = nextStatus;
-                approveReleaseNotify = nextStatus;
+                t.Status = nextStatus;
+                approveReleaseNotify.Add((t.Id, t.TableNumber, nextStatus));
             }
         }
 
         await _context.SaveChangesAsync(ct);
 
-        if (approveReleaseNotify.HasValue && reservation.Table != null && _tableNotifier != null)
+        if (_tableNotifier != null)
         {
-            await _tableNotifier.NotifyTableStatusChangedAsync(
-                reservation.Table.Id,
-                reservation.Table.TableNumber,
-                approveReleaseNotify.Value,
-                ct);
+            foreach (var n in approveReleaseNotify)
+            {
+                await _tableNotifier.NotifyTableStatusChangedAsync(n.Id, n.Number, n.Status, ct);
+            }
         }
 
         return true;
@@ -192,6 +191,8 @@ public class RefundService : IRefundService
         var reservations = await _context.Reservations
             .Include(r => r.Guest)
             .Include(r => r.Table)
+            .Include(r => r.ReservationTables)
+                .ThenInclude(rt => rt.Table)
             .Include(r => r.Deposit)
             .Include(r => r.PreOrderedTastingMenu)
             .Include(r => r.Orders)

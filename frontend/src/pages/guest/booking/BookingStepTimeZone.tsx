@@ -4,9 +4,12 @@ import { Card, ThemedImage } from '@/components/ui'
 import { TABLE_ZONE_LABELS } from '@/domain'
 import { cn } from '@/lib/utils'
 import type { TableZone } from '@/types'
-import { BOOKING_TIMES } from '../bookingState'
+import { BOOKING_TIMES, MAX_PARTY_SIZE } from '../bookingState'
 import {
   BOOKING_ZONES,
+  canSlotAccommodateParty,
+  canZoneAccommodateParty,
+  countCombinableTables,
   countFreeTables,
   useBookingAvailability,
   ZONE_PHOTOS,
@@ -149,7 +152,8 @@ export function BookingStepTimeZone({
           {BOOKING_TIMES.map((t) => {
             const past = isPastSlot(date, t, now)
             const count = slots ? countFreeTables(slots, t) : null
-            const disabled = past || count === 0
+            const canAccommodate = slots ? canSlotAccommodateParty(slots, t, partySize) : null
+            const disabled = past || canAccommodate === false
             return (
               <Tile
                 key={t}
@@ -168,6 +172,8 @@ export function BookingStepTimeZone({
                     <>
                       {count} bàn<span className="hidden sm:inline"> trống</span>
                     </>
+                  ) : canAccommodate ? (
+                    'Ghép bàn'
                   ) : (
                     'Hết bàn'
                   )}
@@ -178,33 +184,76 @@ export function BookingStepTimeZone({
         </div>
 
         <RowLabel id="tz-party">Số khách</RowLabel>
-        <div role="group" aria-labelledby="tz-party" className="grid grid-cols-5 gap-2 sm:grid-cols-10">
-          {Array.from({ length: MAX_PARTY }, (_, i) => i + 1).map((n) => (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={n === partySize}
-              aria-label={`${n} khách`}
-              onClick={() => onChange({ partySize: n })}
-              data-testid={`tz-party-${n}`}
-              className={cn(
-                'h-10 rounded-lg border text-sm font-semibold tabular-nums transition-colors duration-150 cursor-pointer',
-                n === partySize
-                  ? 'border-primary bg-primary text-on-primary'
-                  : 'border-line bg-card text-ink hover:bg-card-hover'
-              )}
-            >
-              {n}
-            </button>
-          ))}
+        <div className="space-y-2">
+          <div role="group" aria-labelledby="tz-party" className="grid grid-cols-5 gap-2 sm:grid-cols-10">
+            {Array.from({ length: MAX_PARTY }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={n === partySize}
+                aria-label={`${n} khách`}
+                onClick={() => onChange({ partySize: n })}
+                data-testid={`tz-party-${n}`}
+                className={cn(
+                  'h-10 rounded-lg border text-sm font-semibold tabular-nums transition-colors duration-150 cursor-pointer',
+                  n === partySize
+                    ? 'border-primary bg-primary text-on-primary'
+                    : 'border-line bg-card text-ink hover:bg-card-hover'
+                )}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-card/60 px-3 py-1.5 text-xs">
+            <span className="text-ink-muted">
+              Đoàn lớn (11–{MAX_PARTY_SIZE} khách · ghép nhiều bàn)
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Giảm số khách đoàn lớn"
+                disabled={partySize <= 11}
+                onClick={() => onChange({ partySize: Math.max(10, partySize - 1) })}
+                className="h-7 w-7 rounded-md border border-line bg-surface text-sm font-semibold text-ink hover:bg-card-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                −
+              </button>
+              <span
+                data-testid="tz-party-large-value"
+                className={cn(
+                  'min-w-[3.5rem] text-center font-semibold tabular-nums',
+                  partySize > MAX_PARTY ? 'text-accent' : 'text-ink-muted'
+                )}
+              >
+                {partySize > MAX_PARTY ? `${partySize} khách` : '11–20'}
+              </span>
+              <button
+                type="button"
+                aria-label="Tăng số khách đoàn lớn"
+                data-testid="tz-party-plus"
+                disabled={partySize >= MAX_PARTY_SIZE}
+                onClick={() =>
+                  onChange({
+                    partySize: partySize < 11 ? 11 : Math.min(MAX_PARTY_SIZE, partySize + 1),
+                  })
+                }
+                className="h-7 w-7 rounded-md border border-line bg-surface text-sm font-semibold text-ink hover:bg-card-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+          </div>
         </div>
 
         <RowLabel id="tz-zone">Khu vực</RowLabel>
         <div role="group" aria-labelledby="tz-zone" className="grid grid-cols-3 gap-2 sm:gap-3">
           {BOOKING_ZONES.map((z) => {
             const count = slots ? countFreeTables(slots, time, z) : null
+            const canCombine = slots ? canZoneAccommodateParty(slots, time, z, partySize) : null
+            const combinableCount = slots ? countCombinableTables(slots, time, z) : 0
             const selected = z === zone
-            const disabled = count === 0 && !selected
+            const disabled = canCombine === false && !selected
             return (
               <button
                 key={z}
@@ -231,7 +280,13 @@ export function BookingStepTimeZone({
                     {TABLE_ZONE_LABELS[z]}
                   </span>
                   <span className="block truncate text-[11px] leading-4 tabular-nums text-ink-muted">
-                    {count === null ? ' ' : count > 0 ? `${count} bàn trống` : `Hết bàn lúc ${time}`}
+                    {count === null
+                      ? ' '
+                      : count > 0
+                        ? `${count} bàn trống`
+                        : canCombine
+                          ? `Ghép bàn (${combinableCount} bàn)`
+                          : `Hết bàn lúc ${time}`}
                   </span>
                 </span>
               </button>

@@ -38,6 +38,8 @@ import {
   clearBookingDraft,
   createInitialBookingDraft,
   getPreviousBookingStep,
+  getSelectedTablesCapacity,
+  isTableSelectionValid,
   loadBookingDraft,
   saveBookingDraft,
   validateContactFields,
@@ -65,7 +67,15 @@ const STEPPER_ITEMS: StepItem[] = [
 
 const BOOKING_CONTACT_FORM_ID = 'booking-contact-form'
 
-const NO_TABLE = { tableId: null, tableNumber: null, tableCapacity: null } as const
+const NO_TABLE: Pick<
+  BookingDraft,
+  'tableId' | 'tableNumber' | 'tableCapacity' | 'selectedTables'
+> = {
+  tableId: null,
+  tableNumber: null,
+  tableCapacity: null,
+  selectedTables: [],
+}
 
 /** G1 — Multi-step guest reservation & deposit booking flow. */
 export function BookingPage() {
@@ -203,9 +213,16 @@ export function BookingPage() {
     tastingMenus.find((m) => m.id === draft.preOrderedTastingMenuId) ?? null
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      reservationApi.create({
-        tableId: draft.tableId!,
+    mutationFn: () => {
+      const selectedIds =
+        draft.selectedTables.length > 0
+          ? draft.selectedTables.map((t) => t.id)
+          : draft.tableId
+            ? [draft.tableId]
+            : []
+      return reservationApi.create({
+        tableId: selectedIds[0]!,
+        tableIds: selectedIds.length > 1 ? selectedIds : undefined,
         reservationTime: buildReservationIso(draft.date, draft.time),
         partySize: draft.partySize,
         preOrderedTastingMenuId: draft.preOrderedTastingMenuId,
@@ -214,7 +231,8 @@ export function BookingPage() {
         email: draft.email.trim(),
         note: draft.note.trim() || null,
         paymentMethod: draft.paymentMethod,
-      }),
+      })
+    },
     onSuccess: (res) => {
       setSubmitError(null)
       void queryClient.invalidateQueries({ queryKey: ['booking-slots'] })
@@ -381,12 +399,33 @@ export function BookingPage() {
               partySize={draft.partySize}
               zone={draft.zone}
               selectedTableId={draft.tableId}
+              selectedTables={draft.selectedTables}
               onSelectTable={(table) =>
                 setDraft((d) => ({
                   ...d,
                   tableId: table.id,
                   tableNumber: table.tableNumber,
                   tableCapacity: table.capacity,
+                  selectedTables: [
+                    {
+                      id: table.id,
+                      tableNumber: table.tableNumber,
+                      capacity: table.capacity,
+                    },
+                  ],
+                }))
+              }
+              onSelectTables={(tables) =>
+                setDraft((d) => ({
+                  ...d,
+                  selectedTables: tables,
+                  tableId: tables[0]?.id ?? null,
+                  tableNumber:
+                    tables.length > 0
+                      ? tables.map((t) => t.tableNumber).join(' + ')
+                      : null,
+                  tableCapacity:
+                    tables.length > 0 ? getSelectedTablesCapacity(tables) : null,
                 }))
               }
               onChangeZone={(zone) => setDraft((d) => ({ ...d, zone, ...NO_TABLE }))}
@@ -775,7 +814,11 @@ export function BookingPage() {
             />
             <BookingNav
               step={draft.step}
-              hasSelectedTable={Boolean(draft.tableId)}
+              hasSelectedTable={
+                draft.selectedTables.length > 0
+                  ? isTableSelectionValid(draft.selectedTables, draft.partySize)
+                  : Boolean(draft.tableId)
+              }
               isSubmittingContact={createMutation.isPending}
               isCancellingHold={cancelHoldMutation.isPending}
               contactFormId={BOOKING_CONTACT_FORM_ID}
