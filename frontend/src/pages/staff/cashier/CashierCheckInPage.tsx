@@ -63,8 +63,11 @@ export function CashierCheckInPage() {
     const tables = tablesQuery.data ?? []
     const confirmedByTableId = new Map<string, ReservationDto>()
     for (const r of confirmedReservationsQuery.data ?? []) {
-      if (!confirmedByTableId.has(r.tableId)) {
-        confirmedByTableId.set(r.tableId, r)
+      const ids = r.tableIds && r.tableIds.length > 0 ? r.tableIds : [r.tableId]
+      for (const tid of ids) {
+        if (!confirmedByTableId.has(tid)) {
+          confirmedByTableId.set(tid, r)
+        }
       }
     }
     return tables
@@ -121,7 +124,9 @@ export function CashierCheckInPage() {
     )
     if (mode === 'reserved' && !matchedReservation) {
       const found = (confirmedReservationsQuery.data ?? []).find(
-        (r) => r.tableId === selectedTable.id
+        (r) =>
+          r.tableId === selectedTable.id ||
+          Boolean(r.tableIds?.includes(selectedTable.id))
       )
       if (found) {
         setMatchedReservation(found)

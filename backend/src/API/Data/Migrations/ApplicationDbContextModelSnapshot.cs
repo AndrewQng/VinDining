@@ -469,6 +469,26 @@ namespace API.Data.Migrations
                     b.ToTable("Reservations", (string)null);
                 });
 
+            modelBuilder.Entity("API.Models.Entities.ReservationTable", b =>
+                {
+                    b.Property<Guid>("ReservationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TableId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsPrimary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.HasKey("ReservationId", "TableId");
+
+                    b.HasIndex("TableId");
+
+                    b.ToTable("ReservationTables", (string)null);
+                });
+
             modelBuilder.Entity("API.Models.Entities.Staff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -791,6 +811,48 @@ namespace API.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("API.Models.Identity.Permission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("Permissions", t =>
+                        {
+                            t.HasCheckConstraint("CK_Permissions_Code_Format", "Code COLLATE Latin1_General_100_BIN2 LIKE '[a-z0-9]%.[a-z0-9]%' AND Code COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^a-z0-9.]%' AND Code NOT LIKE '%.%.%' AND DATALENGTH(Code) = DATALENGTH(RTRIM(Code))");
+                        });
+                });
+
+            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("RolePermissions");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
@@ -1030,6 +1092,25 @@ namespace API.Data.Migrations
                     b.Navigation("Table");
                 });
 
+            modelBuilder.Entity("API.Models.Entities.ReservationTable", b =>
+                {
+                    b.HasOne("API.Models.Entities.Reservation", "Reservation")
+                        .WithMany("ReservationTables")
+                        .HasForeignKey("ReservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("API.Models.Entities.Table", "Table")
+                        .WithMany("ReservationTables")
+                        .HasForeignKey("TableId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Reservation");
+
+                    b.Navigation("Table");
+                });
+
             modelBuilder.Entity("API.Models.Entities.TastingMenuItem", b =>
                 {
                     b.HasOne("API.Models.Entities.MenuItem", "MenuItem")
@@ -1057,6 +1138,25 @@ namespace API.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Staff");
+                });
+
+            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
+                {
+                    b.HasOne("API.Models.Identity.Permission", "Permission")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("API.Models.Identity.ApplicationRole", "Role")
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -1141,6 +1241,8 @@ namespace API.Data.Migrations
                     b.Navigation("Feedbacks");
 
                     b.Navigation("Orders");
+
+                    b.Navigation("ReservationTables");
                 });
 
             modelBuilder.Entity("API.Models.Entities.Staff", b =>
@@ -1156,6 +1258,8 @@ namespace API.Data.Migrations
                 {
                     b.Navigation("Orders");
 
+                    b.Navigation("ReservationTables");
+
                     b.Navigation("Reservations");
                 });
 
@@ -1167,34 +1271,11 @@ namespace API.Data.Migrations
 
                     b.Navigation("TastingMenuItems");
                 });
+
             modelBuilder.Entity("API.Models.Identity.Permission", b =>
                 {
-                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
-                    b.Property<string>("Code").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
-                    b.Property<string>("Description").IsRequired().HasMaxLength(500).HasColumnType("nvarchar(500)");
-                    b.HasKey("Id");
-                    b.HasIndex("Code").IsUnique();
-                    b.ToTable("Permissions", (string)null, t => t.HasCheckConstraint("CK_Permissions_Code_Format", "Code COLLATE Latin1_General_100_BIN2 LIKE '[a-z0-9]%.[a-z0-9]%' AND Code COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^a-z0-9.]%' AND Code NOT LIKE '%.%.%' AND DATALENGTH(Code) = DATALENGTH(RTRIM(Code))"));
+                    b.Navigation("RolePermissions");
                 });
-
-            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
-                {
-                    b.Property<Guid>("RoleId").HasColumnType("uniqueidentifier");
-                    b.Property<Guid>("PermissionId").HasColumnType("uniqueidentifier");
-                    b.HasKey("RoleId", "PermissionId");
-                    b.HasIndex("PermissionId");
-                    b.ToTable("RolePermissions", (string)null);
-                });
-
-            modelBuilder.Entity("API.Models.Identity.RolePermission", b =>
-                {
-                    b.HasOne("API.Models.Identity.Permission", "Permission").WithMany("RolePermissions").HasForeignKey("PermissionId").OnDelete(DeleteBehavior.Cascade).IsRequired();
-                    b.HasOne("API.Models.Identity.ApplicationRole", "Role").WithMany().HasForeignKey("RoleId").OnDelete(DeleteBehavior.Cascade).IsRequired();
-                    b.Navigation("Permission");
-                    b.Navigation("Role");
-                });
-
-            modelBuilder.Entity("API.Models.Identity.Permission", b => b.Navigation("RolePermissions"));
 #pragma warning restore 612, 618
         }
     }
