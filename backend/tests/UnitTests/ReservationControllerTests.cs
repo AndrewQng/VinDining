@@ -7,6 +7,8 @@ using API.Models.Enums;
 using API.Services.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -18,10 +20,19 @@ public class ReservationControllerTests
     private readonly Mock<IPaymentGateway> gateway = new(MockBehavior.Strict);
     private readonly DefaultHttpContext http = new();
 
-    private ReservationController CreateController() => new(reservations.Object, gateway.Object)
+    private ReservationController CreateController(string environmentName = "Testing")
     {
-        ControllerContext = new ControllerContext { HttpContext = http }
-    };
+        var env = new Mock<IHostEnvironment>();
+        env.SetupGet(e => e.EnvironmentName).Returns(environmentName);
+        http.RequestServices = new ServiceCollection()
+            .AddSingleton(env.Object)
+            .BuildServiceProvider();
+
+        return new(reservations.Object, gateway.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http }
+        };
+    }
 
     [Fact]
     public async Task GetReservationByCodeAsync_KnownCode_Returns200WithReservation()
@@ -66,6 +77,16 @@ public class ReservationControllerTests
         reservations.Verify(s => s.ConfirmDepositAsync(
             It.Is<ConfirmDepositDto>(d => d.BookingCode == "BOOK-01" && d.PhoneNumber == "0900000000"), default),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmDepositAsync_OutsideDevelopmentOrTesting_ThrowsUnauthorized()
+    {
+        var confirm = new ConfirmDepositDto("BOOK-01", "TX-01", PhoneNumber: "0900000000");
+        var controller = CreateController(environmentName: Environments.Production);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => controller.ConfirmDepositAsync(confirm, default));
+        reservations.VerifyNoOtherCalls();
     }
 
     [Fact]
