@@ -26,7 +26,25 @@ public class CurrentUserService : ICurrentUserService
 
     public string? Email => _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Email);
 
-    public string? Role => _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
+    public string? Role => Roles.FirstOrDefault();
 
-    public bool IsAuthenticated => _httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated ?? false;
+    public IEnumerable<string> Roles => GetAuthenticatedRoles(_httpContextAccessor.HttpContext?.User);
+
+    public static IEnumerable<string> GetAuthenticatedRoles(ClaimsPrincipal? principal)
+    {
+        if (principal == null)
+            return Enumerable.Empty<string>();
+
+        return principal.Identities
+            .Where(identity => identity.IsAuthenticated)
+            .SelectMany(identity => identity.Claims.Where(claim =>
+                claim.Type == identity.RoleClaimType ||
+                claim.Type == ClaimTypes.Role ||
+                claim.Type == "role"))
+            .Select(claim => claim.Value)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public bool IsAuthenticated => _httpContextAccessor.HttpContext?.User?.Identities.Any(i => i.IsAuthenticated) ?? false;
 }

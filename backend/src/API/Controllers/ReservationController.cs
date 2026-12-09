@@ -159,7 +159,7 @@ public class ReservationController : ApiControllerBase
     }
 
     [HttpPost("{code}/no-show")]
-    [Authorize(Roles = "Waitstaff,Expediter,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:reservation.noshow")]
     public async Task<IActionResult> MarkNoShowAsync(string code, [FromBody] NoShowReservationDto? dto, CancellationToken ct)
     {
         var result = await _reservationService.MarkNoShowAsync(code, dto?.Reason, ct);
@@ -167,7 +167,7 @@ public class ReservationController : ApiControllerBase
     }
 
     [HttpGet]
-    [Authorize(Roles = "Waitstaff,Expediter,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:reservation.read")]
     public async Task<IActionResult> GetReservationsAsync(
         [FromQuery] DateTime? date = null,
         [FromQuery] string? status = null,
