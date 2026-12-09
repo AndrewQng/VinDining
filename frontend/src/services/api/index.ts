@@ -191,11 +191,11 @@ export const reservationApi = {
   },
   getByCode: async (
     code: string,
-    phone?: string
+    phoneNumber: string
   ): Promise<ReservationDto> => {
     const { data } = await apiClient.get<ReservationDto>(
       `/reservations/${encodeURIComponent(code)}`,
-      { params: phone !== undefined ? { phone } : undefined }
+      { params: { phoneNumber } }
     )
     return normalizeReservation(data)
   },

@@ -40,7 +40,8 @@ Ký hiệu `✓` là được cấp; `—` là không thuộc phạm vi vai trò
 - Các controller đã dùng policy theo catalog quyền (`[Authorize(Policy = "Permission:<code>")]`); phạm vi thực thi hiện tại được siết theo ma trận bốn vai trò này.
 - Expediter chỉ nhận quyền tại quầy Pass (`pass.read`, `item.serve`, `item.remake`), không nhận quyền tạo/sửa order hay thu ngân.
 - Nhóm quản trị (`menu.manage`, `staff.manage`, `table.configure`, `refund.manage`, `report.read`, `feedback.read`) chỉ dành cho Admin. Mã `Manager` trong API được ánh xạ về Admin để duy trì tương thích.
-- Các route guest/public và cơ chế ownership hiện hữu được giữ nguyên; tài liệu quyền nội bộ không mở rộng hay thay đổi guest API contract.
+- Khách tra cứu hoặc hủy đặt bàn bằng mã đặt bàn và số điện thoại đã đăng ký. API xác nhận cọc trực tiếp cũng đối chiếu số điện thoại trước khi cập nhật bản ghi.
+- Sơ đồ và thông tin cơ bản của bàn được cung cấp công khai. API chỉ trả thông tin đặt bàn kèm theo cho nhân viên có `reservation.read`, và thông tin đơn món cho nhân viên có `order.read`.
 - Ma trận mô tả phạm vi nghiệp vụ; policy ở controller và kiểm tra quyền trong service vẫn là lớp thực thi cuối cùng. Permission lookup chỉ cache grant của role trong một HTTP request; request tiếp theo đọc lại các grant đã commit trong DB, ngay cả khi dùng cùng JWT. Quyền mặc định/seed chỉ là giá trị khởi tạo; reseed không khôi phục các liên kết quyền đã bị thu hồi sau khi restart.
 
 ## Căn cứ

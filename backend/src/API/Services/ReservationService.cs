@@ -572,6 +572,7 @@ public class ReservationService : IReservationService
             throw new ArgumentException("Mã đặt bàn không được để trống.");
 
         var reservation = await _context.Reservations
+            .Include(r => r.Guest)
             .Include(r => r.Table)
             .Include(r => r.ReservationTables)
                 .ThenInclude(rt => rt.Table)
@@ -580,6 +581,14 @@ public class ReservationService : IReservationService
 
         if (reservation == null)
             throw new KeyNotFoundException($"Không tìm thấy đơn đặt bàn {dto.BookingCode}.");
+
+        if (!string.IsNullOrWhiteSpace(dto.PhoneNumber))
+        {
+            var providedPhone = NormalizePhoneNumber(dto.PhoneNumber);
+            var registeredPhone = NormalizePhoneNumber(reservation.Guest?.PhoneNumber);
+            if (!string.Equals(providedPhone, registeredPhone, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Số điện thoại xác thực không khớp với thông tin đặt bàn.");
+        }
 
         var assignedTables = reservation.GetAssignedTables();
         await using var lockHandle = await _tableLock.AcquireManyAsync(reservation.GetAssignedTableIds(), ct);

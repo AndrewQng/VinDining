@@ -11,10 +11,15 @@ public class TestingController : ApiControllerBase
 {
     private readonly IApplicationDbContext _dbContext;
 
-    public TestingController(IApplicationDbContext dbContext)
+    private readonly IHostEnvironment _environment;
+
+    public TestingController(IApplicationDbContext dbContext, IHostEnvironment environment)
     {
         _dbContext = dbContext;
+        _environment = environment;
     }
+
+    private bool IsTestDataEnabled => _environment.IsDevelopment() || _environment.IsEnvironment("Testing");
 
     /// <summary>
     /// Khởi tạo dữ liệu mẫu kiểm thử (Bàn ăn, Món ăn các Course, Nhân viên, Lịch đặt bàn có cọc)
@@ -23,6 +28,8 @@ public class TestingController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> SeedSampleData()
     {
+        if (!IsTestDataEnabled) return NotFound();
+
         // 1. Nhân viên
         var staffWait = await _dbContext.Staffs.FirstOrDefaultAsync(s => s.Username == "waitstaff_test");
         if (staffWait == null)
@@ -283,6 +290,8 @@ public class TestingController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTestingOverview()
     {
+        if (!IsTestDataEnabled) return NotFound();
+
         var tables = await _dbContext.Tables
             .Select(t => new
             {

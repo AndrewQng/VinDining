@@ -43,6 +43,32 @@ public class ReservationControllerTests
     }
 
     [Fact]
+    public async Task PublicReservationMutations_ForwardPhoneOwnershipProof()
+    {
+        var cancel = new CancelReservationDto("BOOK-01", "Đổi kế hoạch", "0900000000");
+        reservations.Setup(s => s.CancelReservationAsync(cancel, default))
+            .ReturnsAsync(new CancelReservationResultDto(true, cancel.BookingCode, "Cancelled", false, 0m, "ok"));
+        var confirm = new ConfirmDepositDto("BOOK-01", "TX-01", PhoneNumber: "0900000000");
+        reservations.Setup(s => s.ConfirmDepositAsync(confirm, default)).ReturnsAsync(true);
+        var controller = CreateController();
+
+        var directCancel = await controller.CancelReservationAsync(cancel, default);
+        var patchCancel = await controller.CancelReservationByCodeAsync(
+            "BOOK-01", new CancelReservationBodyDto(cancel.Reason, cancel.PhoneNumber), default);
+        var confirmResult = await controller.ConfirmDepositAsync(confirm, default);
+
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsType<OkObjectResult>(directCancel).StatusCode);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsType<OkObjectResult>(patchCancel).StatusCode);
+        Assert.Equal(StatusCodes.Status200OK, Assert.IsType<OkObjectResult>(confirmResult).StatusCode);
+        reservations.Verify(s => s.CancelReservationAsync(
+            It.Is<CancelReservationDto>(d => d.BookingCode == "BOOK-01" && d.PhoneNumber == "0900000000"), default),
+            Times.Exactly(2));
+        reservations.Verify(s => s.ConfirmDepositAsync(
+            It.Is<ConfirmDepositDto>(d => d.BookingCode == "BOOK-01" && d.PhoneNumber == "0900000000"), default),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task CreateReservationAsync_ValidRequest_Returns201WithBookingCode()
     {
         // Arrange
@@ -90,10 +116,11 @@ public class ReservationControllerTests
         // Arrange
         const string code = "BOOK-MISSING";
         const string message = "Reservation was not found.";
-        reservations.Setup(s => s.GetReservationByCodeAsync(code, null, default))
+        const string phone = "0900000000";
+        reservations.Setup(s => s.GetReservationByCodeAsync(code, phone, default))
             .ThrowsAsync(new KeyNotFoundException(message));
         var controller = CreateController();
-        var middleware = new GlobalExceptionMiddleware(async _ => { await controller.GetReservationByCodeAsync(code); },
+        var middleware = new GlobalExceptionMiddleware(async _ => { await controller.GetReservationByCodeAsync(code, phoneNumber: phone); },
             NullLogger<GlobalExceptionMiddleware>.Instance);
         using var body = new MemoryStream();
         http.Response.Body = body;

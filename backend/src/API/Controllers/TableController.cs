@@ -9,15 +9,18 @@ public class TableController : ApiControllerBase
     private readonly ITableService _tableService;
     private readonly IOrderService _orderService;
     private readonly IReservationService _reservationService;
+    private readonly IAuthorizationService _authorizationService;
 
     public TableController(
         ITableService tableService,
         IOrderService orderService,
-        IReservationService reservationService)
+        IReservationService reservationService,
+        IAuthorizationService authorizationService)
     {
         _tableService = tableService;
         _orderService = orderService;
         _reservationService = reservationService;
+        _authorizationService = authorizationService;
     }
 
     [HttpPost("{id}/check-in")]
@@ -110,7 +113,9 @@ public class TableController : ApiControllerBase
     public async Task<IActionResult> GetFloorPlanAsync(CancellationToken ct)
     {
         var result = await _tableService.GetFloorPlanAsync(ct);
-        return Ok(result);
+        var canReadReservation = await HasPermissionAsync("Permission:reservation.read");
+        var canReadOrder = await HasPermissionAsync("Permission:order.read");
+        return Ok(result.Select(table => RedactPublicTable(table, canReadReservation, canReadOrder)));
     }
 
     [HttpGet("{id}")]
@@ -118,14 +123,18 @@ public class TableController : ApiControllerBase
     public async Task<IActionResult> GetTableByIdAsync(Guid id, CancellationToken ct)
     {
         var table = await _tableService.GetTableByIdAsync(id, ct);
-        var activeOrder = await _orderService.GetActiveOrderByTableAsync(id, ct);
+        var canReadReservation = await HasPermissionAsync("Permission:reservation.read");
+        var canReadOrder = await HasPermissionAsync("Permission:order.read");
+        var activeOrder = canReadOrder
+            ? await _orderService.GetActiveOrderByTableAsync(id, ct)
+            : null;
         ReservationDetailDto? activeReservation = null;
-        if (!string.IsNullOrWhiteSpace(table.CurrentReservationCode))
+        if (canReadReservation && !string.IsNullOrWhiteSpace(table.CurrentReservationCode))
         {
             try
             {
                 activeReservation = await _reservationService.GetReservationByCodeAsync(table.CurrentReservationCode!, ct);
-                if (activeOrder == null && activeReservation.TableId != id)
+                if (canReadOrder && activeOrder == null && activeReservation.TableId != id)
                 {
                     activeOrder = await _orderService.GetActiveOrderByTableAsync(activeReservation.TableId, ct);
                 }
@@ -136,6 +145,7 @@ public class TableController : ApiControllerBase
             }
         }
 
+        var publicTable = RedactPublicTable(table, canReadReservation, canReadOrder);
         return Ok(new
         {
             id = table.Id,
@@ -146,19 +156,34 @@ public class TableController : ApiControllerBase
             status = table.Status,
             posX = table.PosX,
             posY = table.PosY,
-            currentOrderId = table.CurrentOrderId,
+            currentOrderId = publicTable.CurrentOrderId,
             isActive = table.IsActive,
-            assignedStaffId = table.AssignedStaffId,
-            assignedStaffName = table.AssignedStaffName,
-            currentReservationCode = table.CurrentReservationCode,
-            guestCount = table.GuestCount,
-            holdExpiresAt = table.HoldExpiresAt,
-            checkoutRequestedAt = table.CheckoutRequestedAt,
-            table,
+            assignedStaffId = publicTable.AssignedStaffId,
+            assignedStaffName = publicTable.AssignedStaffName,
+            currentReservationCode = publicTable.CurrentReservationCode,
+            guestCount = publicTable.GuestCount,
+            holdExpiresAt = publicTable.HoldExpiresAt,
+            checkoutRequestedAt = canReadOrder ? table.CheckoutRequestedAt : null,
+            table = publicTable,
             activeOrder,
             activeReservation
         });
     }
+
+    private async Task<bool> HasPermissionAsync(string policy)
+        => (await _authorizationService.AuthorizeAsync(User, policy)).Succeeded;
+
+    private static TableDto RedactPublicTable(TableDto table, bool canReadReservation, bool canReadOrder)
+        => table with
+        {
+            CurrentOrderId = canReadOrder ? table.CurrentOrderId : null,
+            AssignedStaffId = canReadOrder ? table.AssignedStaffId : null,
+            AssignedStaffName = canReadOrder ? table.AssignedStaffName : null,
+            CurrentReservationCode = canReadReservation ? table.CurrentReservationCode : null,
+            HoldExpiresAt = canReadReservation ? table.HoldExpiresAt : null,
+            GuestCount = canReadReservation ? table.GuestCount : null,
+            CheckoutRequestedAt = canReadOrder ? table.CheckoutRequestedAt : null
+        };
 
     [HttpPatch("{id}/status")]
     [Authorize(Policy = "Permission:table.status")]
