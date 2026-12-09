@@ -1,0 +1,62 @@
+name: RBAC migration on SQL Server
+
+on:
+  pull_request:
+    paths:
+      - 'backend/src/API/Data/**'
+      - '.github/workflows/rbac-migration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-and-seed:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build API and start isolated SQL Server LocalDB
+        run: |
+          dotnet build backend/src/API/API.csproj --nologo -v q
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          sqllocaldb start MSSQLLocalDB
+      - name: Apply migrations and verify the default grants on two startups
+        working-directory: backend/src/API
+        env:
+          DB_CONNECTION_STRING: 'Server=(localdb)\MSSQLLocalDB;Database=VinDiningRbacCI;Integrated Security=true;TrustServerCertificate=true'
+          ASPNETCORE_URLS: 'http://127.0.0.1:5099'
+        run: |
+          $env:JWT_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+          $query = @'
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM __EFMigrationsHistory WHERE MigrationId = '20261209000000_AddRbacPermissions')
+            THROW 50001, 'Missing RBAC migration', 1;
+          IF (SELECT COUNT(*) FROM Permissions) <> 24 OR (SELECT COUNT(*) FROM RolePermissions) <> 48
+            THROW 50002, 'Unexpected permission or grant count', 1;
+          IF EXISTS (
+            SELECT * FROM (VALUES ('Admin',24), ('Waitstaff',12), ('Expediter',4), ('Cashier',8)) expected(role, grants)
+            EXCEPT
+            SELECT r.Name, COUNT(*) FROM AspNetRoles r JOIN RolePermissions rp ON rp.RoleId = r.Id GROUP BY r.Name
+          ) THROW 50003, 'Unexpected default role grants', 1;
+          '@
+          foreach ($attempt in 1..2) {
+            $api = Start-Process dotnet 'bin/Debug/net9.0/API.dll' -NoNewWindow -PassThru
+            try {
+              $deadline = (Get-Date).AddMinutes(2)
+              do {
+                if ($api.HasExited) { throw "API exited during startup $attempt" }
+                try { $health = Invoke-RestMethod 'http://127.0.0.1:5099/api/health' -TimeoutSec 3 }
+                catch { $health = $null }
+                if ($health.databaseConnected) { break }
+                Start-Sleep -Seconds 2
+              } while ((Get-Date) -lt $deadline)
+              if (!$health.databaseConnected) { throw "SQL Server unavailable on startup $attempt" }
+              sqlcmd -S '(localdb)\MSSQLLocalDB' -E -C -d VinDiningRbacCI -b -Q $query
+              if ($LASTEXITCODE) { throw 'RBAC schema or seed verification failed' }
+            } finally {
+              if (!$api.HasExited) { $api.Kill(); $api.WaitForExit() }
+            }
+          }
