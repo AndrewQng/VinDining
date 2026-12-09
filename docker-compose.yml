@@ -34,7 +34,7 @@ services:
       JWT_AUDIENCE: "${JWT_AUDIENCE:-VinDiningClient}"
       JWT_EXPIRY_MINUTES: "${JWT_EXPIRY_MINUTES:-120}"
       VNPAY_TMN_CODE: "${VNPAY_TMN_CODE:-DEMO_TMN_CODE}"
-      VNPAY_HASH_SECRET: "${VNPAY_HASH_SECRET:-DEMO_HASH_SECRET}"
+      VNPAY_HASH_SECRET: "${VNPAY_HASH_SECRET:-}"
       VNPAY_BASE_URL: "${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}"
       VNPAY_RETURN_URL: "${VNPAY_RETURN_URL:-http://localhost:3000/reservations/payment-result}"
     depends_on:

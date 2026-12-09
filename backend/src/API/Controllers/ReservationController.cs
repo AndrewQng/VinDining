@@ -142,6 +142,7 @@ public class ReservationController : ApiControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> ConfirmDepositAsync([FromBody] ConfirmDepositDto dto, CancellationToken ct)
     {
+        EnsureDevelopmentOrTesting("Direct deposit confirmation is disabled outside development/test environments.");
         var phoneNumber = RequireGuestPhone(dto.PhoneNumber);
         var result = await _reservationService.ConfirmDepositAsync(dto with { PhoneNumber = phoneNumber }, ct);
         return Ok(new { success = result, message = "Đã xác nhận thanh toán tiền cọc thành công." });
@@ -228,11 +229,16 @@ public class ReservationController : ApiControllerBase
         return normalized;
     }
 
+    private void EnsureDevelopmentOrTesting(string message)
+    {
+        var environment = HttpContext.RequestServices?.GetService<IHostEnvironment>();
+        if (environment == null || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
+            throw new UnauthorizedAccessException(message);
+    }
+
     private async Task EnsureUnsignedCallbackOwnerAsync(VnPayIpnDto paramsDto, CancellationToken ct)
     {
-        var environment = HttpContext.RequestServices.GetService<IHostEnvironment>();
-        if (environment == null || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
-            throw new UnauthorizedAccessException("Unsigned payment callbacks are disabled outside development/test environments.");
+        EnsureDevelopmentOrTesting("Unsigned payment callbacks are disabled outside development/test environments.");
 
         var bookingCode = !string.IsNullOrWhiteSpace(paramsDto.vnp_TxnRef)
             ? paramsDto.vnp_TxnRef
