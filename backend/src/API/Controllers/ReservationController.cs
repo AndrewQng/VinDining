@@ -40,7 +40,8 @@ public class ReservationController : ApiControllerBase
                 rawParams.GetValueOrDefault("vnp_ResponseCode"),
                 rawParams.GetValueOrDefault("vnp_TransactionNo"),
                 rawParams.GetValueOrDefault("vnp_BankCode"),
-                rawParams.GetValueOrDefault("vnp_SecureHash"));
+                rawParams.GetValueOrDefault("vnp_SecureHash"),
+                PhoneNumber: GetPhoneNumber(rawParams));
         }
         else if (Request.ContentType?.Contains("application/json", StringComparison.OrdinalIgnoreCase) == true)
         {
@@ -75,13 +76,17 @@ public class ReservationController : ApiControllerBase
                 rawParams.GetValueOrDefault("vnp_ResponseCode"),
                 rawParams.GetValueOrDefault("vnp_TransactionNo"),
                 rawParams.GetValueOrDefault("vnp_BankCode"),
-                rawParams.GetValueOrDefault("vnp_SecureHash"));
+                rawParams.GetValueOrDefault("vnp_SecureHash"),
+                PhoneNumber: GetPhoneNumber(rawParams));
         }
 
         if (!_paymentGateway.VerifyIpnSignature(paramsDto, rawParams))
         {
             return Ok(new { RspCode = "97", Message = "Invalid Checksum", Success = false });
         }
+
+        if (string.IsNullOrWhiteSpace(paramsDto.vnp_SecureHash))
+            await EnsureUnsignedCallbackOwnerAsync(paramsDto, ct);
 
         var detailed = await _reservationService.ProcessVnPayIpnDetailedAsync(paramsDto, rawParams, ct);
         ReservationDetailDto? reservation = null;
@@ -118,6 +123,9 @@ public class ReservationController : ApiControllerBase
             return BadRequest(new { RspCode = "97", Message = "Invalid Checksum", Success = false });
         }
 
+        if (string.IsNullOrWhiteSpace(paramsDto.vnp_SecureHash))
+            await EnsureUnsignedCallbackOwnerAsync(paramsDto, ct);
+
         var detailed = await _reservationService.ProcessVnPayIpnDetailedAsync(paramsDto, rawParams, ct);
         return Ok(new
         {
@@ -134,7 +142,8 @@ public class ReservationController : ApiControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> ConfirmDepositAsync([FromBody] ConfirmDepositDto dto, CancellationToken ct)
     {
-        var result = await _reservationService.ConfirmDepositAsync(dto, ct);
+        var phoneNumber = RequireGuestPhone(dto.PhoneNumber);
+        var result = await _reservationService.ConfirmDepositAsync(dto with { PhoneNumber = phoneNumber }, ct);
         return Ok(new { success = result, message = "Đã xác nhận thanh toán tiền cọc thành công." });
     }
 
@@ -142,7 +151,8 @@ public class ReservationController : ApiControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> CancelReservationAsync([FromBody] CancelReservationDto dto, CancellationToken ct)
     {
-        var result = await _reservationService.CancelReservationAsync(dto, ct);
+        var phoneNumber = RequireGuestPhone(dto.PhoneNumber);
+        var result = await _reservationService.CancelReservationAsync(dto with { PhoneNumber = phoneNumber }, ct);
         return Ok(result);
     }
 
@@ -153,7 +163,7 @@ public class ReservationController : ApiControllerBase
         var dto = new CancelReservationDto(
             code,
             body?.Reason ?? "Khách hàng yêu cầu hủy",
-            body?.PhoneNumber);
+            RequireGuestPhone(body?.PhoneNumber));
         var result = await _reservationService.CancelReservationAsync(dto, ct);
         return Ok(result);
     }
@@ -204,10 +214,41 @@ public class ReservationController : ApiControllerBase
         [FromQuery] string? phone = null,
         CancellationToken ct = default)
     {
-        var effectivePhone = !string.IsNullOrWhiteSpace(phoneNumber) ? phoneNumber : phone;
+        var effectivePhone = RequireGuestPhone(!string.IsNullOrWhiteSpace(phoneNumber) ? phoneNumber : phone);
         var result = await _reservationService.GetReservationByCodeAsync(code, effectivePhone, ct);
         return Ok(result);
     }
+
+    private static string RequireGuestPhone(string? phoneNumber)
+    {
+        var normalized = ReservationService.NormalizePhoneNumber(phoneNumber);
+        if (string.IsNullOrWhiteSpace(normalized) || !normalized.Any(char.IsDigit))
+            throw new ArgumentException("Vui lòng cung cấp số điện thoại đã đăng ký.");
+
+        return normalized;
+    }
+
+    private async Task EnsureUnsignedCallbackOwnerAsync(VnPayIpnDto paramsDto, CancellationToken ct)
+    {
+        var environment = HttpContext.RequestServices.GetService<IHostEnvironment>();
+        if (environment == null || (!environment.IsDevelopment() && !environment.IsEnvironment("Testing")))
+            throw new UnauthorizedAccessException("Unsigned payment callbacks are disabled outside development/test environments.");
+
+        var bookingCode = !string.IsNullOrWhiteSpace(paramsDto.vnp_TxnRef)
+            ? paramsDto.vnp_TxnRef
+            : paramsDto.BookingCode;
+        var phoneNumber = RequireGuestPhone(paramsDto.PhoneNumber);
+        if (string.IsNullOrWhiteSpace(bookingCode))
+            throw new KeyNotFoundException("Không tìm thấy đơn đặt bàn.");
+
+        await _reservationService.GetReservationByCodeAsync(bookingCode, phoneNumber, ct);
+    }
+
+    private static string? GetPhoneNumber(IReadOnlyDictionary<string, string> rawParams)
+        => rawParams.GetValueOrDefault("PhoneNumber")
+            ?? rawParams.GetValueOrDefault("phoneNumber")
+            ?? rawParams.GetValueOrDefault("phone")
+            ?? rawParams.GetValueOrDefault("vnp_PhoneNumber");
 
     [HttpGet("available-slots")]
     [HttpGet("available-tables")]

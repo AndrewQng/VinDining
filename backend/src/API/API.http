@@ -39,7 +39,7 @@ Content-Type: application/json
 
 ### 2.3 Tra cứu chi tiết lịch đặt bàn theo mã BookingCode
 # Thay {bookingCode} bằng mã trả về từ bước 2.2 (VD: VD-261016-XXXXX) hoặc mã mẫu BOOK-VIP01
-GET {{API_HostAddress}}/api/reservation/BOOK-VIP01
+GET {{API_HostAddress}}/api/reservation/BOOK-VIP01?phoneNumber=0909999888
 Accept: application/json
 
 ### 2.4 Xác nhận thanh toán tiền cọc thành công (Confirm Deposit)
@@ -49,6 +49,7 @@ Content-Type: application/json
 
 {
   "bookingCode": "BOOK-VIP01",
+  "phoneNumber": "0909999888",
   "transactionId": "VNPAY-TRANS-9999",
   "paymentMethod": 2
 }
@@ -59,6 +60,7 @@ PATCH {{API_HostAddress}}/api/reservation/BOOK-VIP01/cancel
 Content-Type: application/json
 
 {
+  "phoneNumber": "0909999888",
   "reason": "Thay đổi lịch trình công tác đột xuất"
 }
 
