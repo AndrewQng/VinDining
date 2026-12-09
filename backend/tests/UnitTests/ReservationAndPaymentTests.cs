@@ -556,7 +556,11 @@ public class ReservationAndPaymentTests
 
         var booking = await service.CreateReservationAsync(
             new CreateReservationDto("Phone Check Guest", "0912345678", "phone@vn.vn", t1.Id, DateTime.UtcNow.AddHours(5), 2));
-        await service.ConfirmDepositAsync(new ConfirmDepositDto(booking.BookingCode, "TX-PHONE"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ConfirmDepositAsync(new ConfirmDepositDto(booking.BookingCode, "TX-PHONE", PhoneNumber: "0999888777")));
+        Assert.Equal(ReservationStatus.Pending,
+            await context.Reservations.Where(r => r.Id == booking.ReservationId).Select(r => r.Status).SingleAsync());
+        await service.ConfirmDepositAsync(new ConfirmDepositDto(booking.BookingCode, "TX-PHONE", PhoneNumber: "+84 912-345-678"));
 
         // 1. Wrong phone number on lookup or cancellation throws UnauthorizedAccessException
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -599,7 +603,7 @@ public class ReservationAndPaymentTests
         await context.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.CancelReservationAsync(new CancelReservationDto("VD-PAST-001", "Quá giờ hẹn")));
+            service.CancelReservationAsync(new CancelReservationDto("VD-PAST-001", "Quá giờ hẹn", "0907000111")));
     }
 
     [Fact]
@@ -797,13 +801,26 @@ public class ReservationAndPaymentTests
         Assert.Equal(HttpStatusCode.Created, createdHttp.StatusCode);
         var created = await createdHttp.Content.ReadFromJsonAsync<CreateReservationResultDto>(JsonOpts);
 
+        // Public reservation ownership proof is mandatory before lookup or direct deposit confirmation.
+        var missingPhoneLookup = await client.GetAsync($"/api/reservations/{created!.BookingCode}");
+        Assert.Equal(HttpStatusCode.BadRequest, missingPhoneLookup.StatusCode);
+        var missingPhoneConfirm = await client.PostAsJsonAsync(
+            "/api/reservations/confirm-deposit",
+            new ConfirmDepositDto(created.BookingCode, "TXN-MISSING-PHONE"));
+        Assert.Equal(HttpStatusCode.BadRequest, missingPhoneConfirm.StatusCode);
+        var missingPhoneDirectCancel = await client.PostAsJsonAsync(
+            "/api/reservations/cancel",
+            new CancelReservationDto(created.BookingCode, "Thiếu SĐT"));
+        Assert.Equal(HttpStatusCode.BadRequest, missingPhoneDirectCancel.StatusCode);
+
         // Tampered amount IPN (500 VND instead of 1,000,000 VND) -> RspCode "04"
         var badIpnRes = await client.PostAsync("/api/payments/vnpay-ipn", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["vnp_TxnRef"] = created!.BookingCode,
             ["vnp_Amount"] = "50000",
             ["vnp_ResponseCode"] = "00",
-            ["vnp_TransactionNo"] = "VNP-TAMPER"
+            ["vnp_TransactionNo"] = "VNP-TAMPER",
+            ["phoneNumber"] = "0918887777"
         }));
         var badIpnJson = await badIpnRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("04", badIpnJson.GetProperty("rspCode").GetString());
@@ -815,7 +832,8 @@ public class ReservationAndPaymentTests
             ["vnp_TxnRef"] = created.BookingCode,
             ["vnp_Amount"] = "100000000",
             ["vnp_ResponseCode"] = "00",
-            ["vnp_TransactionNo"] = "VNP-VALID-01"
+            ["vnp_TransactionNo"] = "VNP-VALID-01",
+            ["phoneNumber"] = "0918887777"
         }));
         var okIpnJson = await okIpnRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("00", okIpnJson.GetProperty("rspCode").GetString());

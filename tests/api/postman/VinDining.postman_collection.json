@@ -669,7 +669,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/reservations/{{bookingCode}}",
+              "raw": "{{baseUrl}}/api/reservations/{{bookingCode}}?phoneNumber=0909123456",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -677,6 +677,9 @@
                 "api",
                 "reservations",
                 "{{bookingCode}}"
+              ],
+              "query": [
+                { "key": "phoneNumber", "value": "0909123456" }
               ]
             }
           },
@@ -720,7 +723,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"bookingCode\": \"{{bookingCode}}\",\n  \"transactionId\": \"TXN-POSTMAN-001\",\n  \"paymentMethod\": \"BankTransfer\"\n}"
+              "raw": "{\n  \"bookingCode\": \"{{bookingCode}}\",\n  \"phoneNumber\": \"0909123456\",\n  \"transactionId\": \"TXN-POSTMAN-001\",\n  \"paymentMethod\": \"BankTransfer\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/reservations/confirm-deposit",

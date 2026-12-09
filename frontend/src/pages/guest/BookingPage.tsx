@@ -148,9 +148,12 @@ export function BookingPage() {
   }, [draft.step, holdBookingCode, holdDepositAmount])
 
   const { data: polledHoldReservation } = useQuery({
-    queryKey: ['pending-reservation-poll', holdBookingCode],
-    queryFn: () => reservationApi.getByCode(holdBookingCode),
-    enabled: draft.step === 'hold' && Boolean(holdBookingCode),
+    queryKey: ['pending-reservation-poll', holdBookingCode, draft.phoneNumber],
+    queryFn: () => reservationApi.getByCode(holdBookingCode, draft.phoneNumber.trim()),
+    enabled:
+      draft.step === 'hold' &&
+      Boolean(holdBookingCode) &&
+      Boolean(draft.phoneNumber.trim()),
     refetchInterval: 2500,
     retry: false,
   })
@@ -257,6 +260,7 @@ export function BookingPage() {
       const code = draft.holdReservation?.bookingCode ?? ''
       return reservationApi.processVnPayIpn({
         bookingCode: code,
+        phoneNumber: draft.phoneNumber.trim(),
         transactionId: `VNP-${code}-${Date.now()}`,
         paymentMethod: draft.paymentMethod,
         responseCode: '00',
@@ -296,6 +300,7 @@ export function BookingPage() {
       if (!code) return
       await reservationApi.processVnPayIpn({
         bookingCode: code,
+        phoneNumber: draft.phoneNumber.trim(),
         transactionId: `VNP-CANCEL-${code}-${Date.now()}`,
         paymentMethod: draft.paymentMethod,
         responseCode: '24',

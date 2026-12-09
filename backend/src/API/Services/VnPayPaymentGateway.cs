@@ -27,9 +27,9 @@ public class VnPayPaymentGateway : IPaymentGateway
             ?? configuration["VnPay:HashSecret"];
 
         _requireStrictSignature = !string.IsNullOrWhiteSpace(configuredSecret);
-        _hashSecret = !string.IsNullOrWhiteSpace(configuredSecret)
-            ? configuredSecret!
-            : "VINDININGSANDBOXHASHSECRET2026KEY";
+        // Never trust a public/fallback sandbox key as proof of a real callback.
+        // Local mock callbacks are explicitly unsigned and owner-checked by the controller.
+        _hashSecret = configuredSecret ?? string.Empty;
 
         _baseUrl = Environment.GetEnvironmentVariable("VNPAY_BASE_URL")
             ?? configuration["VnPay:BaseUrl"]
@@ -89,9 +89,12 @@ public class VnPayPaymentGateway : IPaymentGateway
     {
         if (string.IsNullOrWhiteSpace(ipnDto.vnp_SecureHash))
         {
-            // Allow unsigned IPN payloads only in local sandbox/test when VNPAY_HASH_SECRET is not strictly enforced
+            // The controller applies development/test-only guest ownership checks for this path.
             return !_requireStrictSignature;
         }
+
+        if (!_requireStrictSignature)
+            return false;
 
         var sorted = new SortedDictionary<string, string>(StringComparer.Ordinal);
         if (rawParams != null && rawParams.Count > 0)
