@@ -1,0 +1,204 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend-ci:
+    name: Backend CI (Build, Test & Coverage)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore backend/Restaurant.sln
+
+      - name: Build solution
+        run: dotnet build backend/Restaurant.sln --no-restore --configuration Release --nologo
+
+      - name: Run tests with coverage
+        run: >
+          dotnet test backend/Restaurant.sln
+          --no-build
+          --configuration Release
+          --collect:"XPlat Code Coverage"
+          --logger "trx;LogFileName=tests.trx"
+          --results-directory backend/TestResults
+
+      - name: Verify test & coverage gate and write summary
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          results = Path("backend/TestResults")
+          trx_path = results / "tests.trx"
+          if not trx_path.exists():
+              raise SystemExit("Missing tests.trx output.")
+
+          counters = ET.parse(trx_path).find(".//{*}Counters")
+          if counters is None:
+              raise SystemExit("Missing test counters in tests.trx.")
+
+          total = int(counters.get("total", 0))
+          passed = int(counters.get("passed", 0))
+          failed = int(counters.get("failed", 0))
+          if passed == 0 or passed != total:
+              raise SystemExit(
+                  f"Expected every discovered test to pass and at least one test to run (passed={passed}, total={total}, failed={failed})."
+              )
+
+          reports = list(results.rglob("coverage.cobertura.xml"))
+          if not reports:
+              raise SystemExit("Missing Cobertura coverage report.")
+
+          api_packages = [
+              pkg
+              for report in reports
+              for pkg in ET.parse(report).findall(".//package[@name='API']")
+          ]
+          if not any(float(pkg.get("line-rate", 0)) > 0 for pkg in api_packages):
+              raise SystemExit("Missing API line coverage.")
+
+          line_rate = max(float(pkg.get("line-rate", 0)) for pkg in api_packages) * 100
+          branch_rate = max(float(pkg.get("branch-rate", 0)) for pkg in api_packages) * 100
+          print(f"{passed}/{total} tests passed. API coverage: {line_rate:.2f}% lines, {branch_rate:.2f}% branches.")
+
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_file:
+              with open(summary_file, "a", encoding="utf-8") as fh:
+                  fh.write("### Backend CI Summary\n\n")
+                  fh.write("| Metric | Value |\n| :--- | :--- |\n")
+                  fh.write(f"| Tests Passed | {passed} / {total} |\n")
+                  fh.write(f"| API Line Coverage | {line_rate:.2f}% |\n")
+                  fh.write(f"| API Branch Coverage | {branch_rate:.2f}% |\n\n")
+
+      - name: Upload backend test & coverage results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-results
+          path: backend/TestResults
+          if-no-files-found: warn
+
+  frontend-ci:
+    name: Frontend CI (Lint, Typecheck, Test & Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc -b
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        env:
+          VITE_API_URL: /api
+          VITE_SIGNALR_URL: /hubs
+        run: npm run build
+
+  cd-docker:
+    name: CD Docker Publish (GHCR)
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lowercase repository owner for GHCR
+        id: owner
+        run: echo "lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Backend Docker metadata
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.owner.outputs.lc }}/vindining-backend
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+
+      - name: Build and push Backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Extract Frontend Docker metadata
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.owner.outputs.lc }}/vindining-frontend
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+
+      - name: Build and push Frontend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          build-args: |
+            VITE_API_URL=/api
+            VITE_SIGNALR_URL=/hubs
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
