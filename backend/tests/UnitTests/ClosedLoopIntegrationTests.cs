@@ -122,7 +122,8 @@ public class ClosedLoopIntegrationTests
             ["vnp_TxnRef"] = booking.BookingCode,
             ["vnp_Amount"] = "100000000",
             ["vnp_ResponseCode"] = "00",
-            ["vnp_TransactionNo"] = "VNP12345678"
+            ["vnp_TransactionNo"] = "VNP12345678",
+            ["phoneNumber"] = "0903334444"
         });
         var ipnRes = await client.PostAsync("/api/payments/vnpay-ipn", ipnForm);
         Assert.Equal(HttpStatusCode.OK, ipnRes.StatusCode);
@@ -323,7 +324,8 @@ public class ClosedLoopIntegrationTests
             ["vnp_TxnRef"] = booking.BookingCode,
             ["vnp_Amount"] = "216000000",
             ["vnp_ResponseCode"] = "00",
-            ["vnp_TransactionNo"] = "VNP7K3Q"
+            ["vnp_TransactionNo"] = "VNP7K3Q",
+            ["phoneNumber"] = "0901234567"
         });
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/payments/vnpay-ipn", ipnForm)).StatusCode);
 
@@ -478,7 +480,8 @@ public class ClosedLoopIntegrationTests
             bookingCode,
             transactionId = "VNP-JSON-001",
             paymentMethod = "VietQR",
-            responseCode = "00"
+            responseCode = "00",
+            phoneNumber = "0909 555 666"
         });
         Assert.Equal(HttpStatusCode.OK, jsonIpnRes.StatusCode);
         var jsonIpnBody = await jsonIpnRes.Content.ReadFromJsonAsync<JsonElement>();
@@ -614,7 +617,7 @@ public class ClosedLoopIntegrationTests
         var createdJson = await createRes.Content.ReadFromJsonAsync<JsonElement>();
         var bookingCode = createdJson.GetProperty("bookingCode").GetString()!;
 
-        var lookupRes = await client.GetAsync($"/api/reservations/{bookingCode}");
+        var lookupRes = await client.GetAsync($"/api/reservations/{bookingCode}?phoneNumber=0901234567");
         Assert.Equal(HttpStatusCode.OK, lookupRes.StatusCode);
         var lookupJson = await lookupRes.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(tastingMenuId, lookupJson.GetProperty("preOrderedTastingMenuId").GetGuid());

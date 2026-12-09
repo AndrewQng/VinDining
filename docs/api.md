@@ -9,15 +9,15 @@
 | 3 | `POST` | `/api/auth/logout` | Đăng xuất & hủy phiên làm việc | Nhân viên |
 | 4 | `POST` | `/api/reservations` | Đặt bàn trực tuyến & tạo link cọc VNPAY | Khách hàng |
 | 5 | `POST` | `/api/payments/vnpay-ipn` | Tiếp nhận Webhook IPN xử lý cọc thành công | Cổng VNPAY |
-| 6 | `POST` | `/api/reservations/cancel` | Hủy đặt bàn và tự động hoàn cọc theo mốc | Khách hàng |
-| 7 | `GET` | `/api/reservations` | Tra cứu danh sách đặt bàn (`date`, `status`, `search`) | Phục vụ, Điều phối, Thu ngân, Quản lý |
-| 8 | `GET` | `/api/reservations/{code}` | Xem chi tiết thông tin đơn đặt bàn | Khách hàng, Thu ngân |
+| 6 | `POST` | `/api/reservations/cancel` | Hủy đặt bàn bằng mã và số điện thoại đã đăng ký, hoàn cọc theo mốc | Khách hàng |
+| 7 | `GET` | `/api/reservations` | Tra cứu danh sách đặt bàn (`date`, `status`, `search`) | `reservation.read` |
+| 8 | `GET` | `/api/reservations/{code}` | Xem chi tiết đơn bằng mã và số điện thoại đã đăng ký (`phoneNumber` hoặc `phone`) | Khách hàng |
 | 9 | `GET` | `/api/reservations/available-slots` | Kiểm tra các khung giờ còn bàn trống | Public |
 | 10 | `POST` | `/api/tables/{id}/check-in` | Check-in nhận bàn cho khách có đặt trước | Phục vụ, Thu ngân, Quản lý |
 | 11 | `POST` | `/api/tables/{id}/walk-in` | Xếp bàn trực tiếp cho khách vãng lai | Phục vụ, Thu ngân, Quản lý |
 | 12 | `POST` | `/api/tables/{sourceId}/transfer` | Điều chuyển bàn ăn sang bàn trống mới | Phục vụ, Quản lý |
-| 13 | `GET` | `/api/tables` | Lấy sơ đồ bàn ăn và trạng thái thời gian thực | Toàn bộ nhân viên |
-| 14 | `GET` | `/api/tables/{id}` | Xem chi tiết bàn ăn và đơn order hiện tại | Toàn bộ nhân viên |
+| 13 | `GET` | `/api/tables` | Sơ đồ bàn và trạng thái | Công khai, trường đặt bàn và đơn món phụ thuộc quyền |
+| 14 | `GET` | `/api/tables/{id}` | Chi tiết bàn ăn | Công khai, dữ liệu đặt bàn cần `reservation.read` và đơn món cần `order.read` |
 | 15 | `PATCH` | `/api/tables/{id}/status` | Đổi trạng thái bàn (Dọn dẹp xong sang Trống) | Phục vụ, Thu ngân |
 | 16 | `POST` | `/api/orders` | Tạo đơn gọi món mới theo từng Course | Phục vụ, Quản lý |
 | 17 | `POST` | `/api/orders/{id}/fire-course` | Kích hoạt bếp nấu đợt món tiếp theo (Fire) | Phục vụ, Quản lý |

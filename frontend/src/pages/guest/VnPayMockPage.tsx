@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { CreditCard, QrCode, ShieldCheck } from 'lucide-react'
-import { Button, Card, Money, PageHeader, Skeleton } from '@/components/ui'
+import { Button, Card, Input, Money, PageHeader, Skeleton } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { cn } from '@/lib/utils'
 import { reservationApi } from '@/services/api'
@@ -16,7 +16,16 @@ export function VnPayMockPage() {
   const { code = '' } = useParams<{ code: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const draft = loadBookingDraft()
+  const hasMatchingDraft = draft.holdReservation?.bookingCode === code
   const [method, setMethod] = useState<DepositPaymentMethod>('VietQR')
+  const [phoneNumber, setPhoneNumber] = useState(
+    hasMatchingDraft ? draft.phoneNumber : ''
+  )
+  const [ownerPhone, setOwnerPhone] = useState(
+    hasMatchingDraft ? draft.phoneNumber.trim() : ''
+  )
+  const [phoneError, setPhoneError] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const {
@@ -24,16 +33,28 @@ export function VnPayMockPage() {
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ['pending-reservation', code],
-    queryFn: () => reservationApi.getByCode(code),
-    enabled: Boolean(code),
+    queryKey: ['pending-reservation', code, ownerPhone],
+    queryFn: () => reservationApi.getByCode(code, ownerPhone),
+    enabled: Boolean(code) && Boolean(ownerPhone),
     retry: false,
   })
+
+  const handlePhoneSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    const normalized = phoneNumber.trim()
+    if (!normalized) {
+      setPhoneError('Vui lòng nhập số điện thoại đã đăng ký')
+      return
+    }
+    setPhoneError(null)
+    setOwnerPhone(normalized)
+  }
 
   const ipnMutation = useMutation({
     mutationFn: () =>
       reservationApi.processVnPayIpn({
         bookingCode: code,
+        phoneNumber: ownerPhone,
         transactionId: `VNP-${code}-${Date.now()}`,
         paymentMethod: method,
         responseCode: '00',
@@ -78,6 +99,7 @@ export function VnPayMockPage() {
     mutationFn: () =>
       reservationApi.processVnPayIpn({
         bookingCode: code,
+        phoneNumber: ownerPhone,
         transactionId: `VNP-CANCEL-${code}-${Date.now()}`,
         paymentMethod: method,
         responseCode: '24',
@@ -90,6 +112,37 @@ export function VnPayMockPage() {
       navigate('/dat-ban', { replace: true })
     },
   })
+
+  if (!ownerPhone || (isError && !reservation)) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-10 space-y-6">
+        <PageHeader title="Cổng thanh toán VNPAY (mô phỏng)" backTo="/dat-ban" />
+        <Card className="space-y-4">
+          <p className="text-sm text-ink-muted">
+            Nhập số điện thoại đã đăng ký cho mã giữ chỗ để tiếp tục thanh toán.
+          </p>
+          <form onSubmit={handlePhoneSubmit} className="space-y-4">
+            <Input
+              label="Số điện thoại *"
+              type="tel"
+              value={phoneNumber}
+              onChange={(event) => setPhoneNumber(event.target.value)}
+              placeholder="0901 234 567"
+              error={phoneError ?? undefined}
+            />
+            {isError && (
+              <p role="alert" className="text-sm text-danger">
+                Không tìm thấy phiên giữ chỗ khớp với mã và số điện thoại này.
+              </p>
+            )}
+            <Button type="submit" loading={isLoading} fullWidth>
+              Tra cứu phiên giữ chỗ
+            </Button>
+          </form>
+        </Card>
+      </div>
+    )
+  }
 
   if (isLoading) {
     return (

@@ -89,6 +89,8 @@ export interface CreateReservationResponse {
 /** Payload for POST /api/payments/vnpay-ipn. */
 export interface VnPayIpnRequest {
   bookingCode: string
+  /** Present for the unsigned mock flow; signed gateway callbacks may omit it. */
+  phoneNumber?: string
   transactionId: string
   paymentMethod: DepositPaymentMethod
   responseCode: '00' | '24' | '99'

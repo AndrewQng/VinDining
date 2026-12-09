@@ -149,7 +149,8 @@ public record CancelReservationResultDto(
 public record ConfirmDepositDto(
     string BookingCode,
     string TransactionId,
-    PaymentMethod PaymentMethod = PaymentMethod.BankTransfer
+    PaymentMethod PaymentMethod = PaymentMethod.BankTransfer,
+    string? PhoneNumber = null
 );
 
 public record NoShowReservationDto(
@@ -166,7 +167,8 @@ public record VnPayIpnDto(
     string? BookingCode = null,
     string? TransactionId = null,
     string? PaymentMethod = null,
-    string? ResponseCode = null
+    string? ResponseCode = null,
+    string? PhoneNumber = null
 );
 
 public record VnPayIpnProcessResultDto(
