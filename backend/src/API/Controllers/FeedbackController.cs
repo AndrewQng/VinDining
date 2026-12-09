@@ -48,7 +48,7 @@ public class FeedbackController : ApiControllerBase
     [HttpGet]
     [HttpGet("/api/manager/feedbacks")]
     [HttpGet("/api/admin/feedbacks")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Policy = "Permission:feedback.read")]
     public async Task<IActionResult> GetFeedbacksAsync(CancellationToken ct)
     {
         var result = await _feedbackService.GetFeedbacksAsync(ct);

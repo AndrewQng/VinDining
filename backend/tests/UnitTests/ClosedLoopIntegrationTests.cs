@@ -25,6 +25,14 @@ public class ClosedLoopIntegrationTests
     {
         private readonly string _dbName = $"VinDiningE2E_{Guid.NewGuid():N}";
 
+        public async Task<HttpClient> CreateClientWithRbacAsync()
+        {
+            var client = CreateClient();
+            await using var scope = Services.CreateAsyncScope();
+            await DatabaseSeeder.SeedRbacAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
+            return client;
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
@@ -41,7 +49,7 @@ public class ClosedLoopIntegrationTests
     public async Task EndToEnd_ClosedLoopHttpFlow_AndRbacAndMiddlewareErrorCodes_Succeed()
     {
         await using var factory = new VinDiningApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateClientWithRbacAsync();
 
         // 0. Health check & Seed sample restaurant data
         var healthRes = await client.GetAsync("/api/health");
@@ -261,7 +269,7 @@ public class ClosedLoopIntegrationTests
     public async Task PreOrderedSetMenuAutoOrderOnCheckIn_AndWalkInPaidReceiptFeedback_SucceedOverHttp()
     {
         await using var factory = new VinDiningApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateClientWithRbacAsync();
 
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/testing/seed", null)).StatusCode);
 
@@ -386,7 +394,7 @@ public class ClosedLoopIntegrationTests
     public async Task FrontendContractAlignment_OpenQuestions10To15_AndJsonPayloads_SucceedOverHttp()
     {
         await using var factory = new VinDiningApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateClientWithRbacAsync();
 
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/testing/seed", null)).StatusCode);
 
@@ -562,7 +570,7 @@ public class ClosedLoopIntegrationTests
     public async Task GetReservationByCode_WithPreOrderedSetMenu_ReturnsPreOrderedFieldsAndCleanNoteOverHttp()
     {
         await using var factory = new VinDiningApiFactory();
-        using var client = factory.CreateClient();
+        using var client = await factory.CreateClientWithRbacAsync();
 
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/testing/seed", null)).StatusCode);
 

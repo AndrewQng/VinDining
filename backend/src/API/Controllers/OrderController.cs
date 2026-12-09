@@ -16,7 +16,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.create")]
     public async Task<IActionResult> CreateOrderWithCoursesAsync([FromBody] CreateOrderDto dto, CancellationToken ct)
     {
         var orderId = await _orderService.CreateOrderWithCoursesAsync(dto, ct);
@@ -25,7 +25,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPost("{id}/fire-course")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:course.fire")]
     public async Task<IActionResult> FireNextCourseAsync(Guid id, [FromBody] FireCourseDto dto, CancellationToken ct)
     {
         var count = await _orderService.FireNextCourseAsync(id, dto, ct);
@@ -53,7 +53,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPost("{id}/items")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.update")]
     public async Task<IActionResult> AddOrderItemsAsync(Guid id, [FromBody] AddItemsDto itemsDto, CancellationToken ct)
     {
         var count = await _orderService.AddOrderItemsAsync(id, itemsDto, ct);
@@ -79,7 +79,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPatch("{id}/items/{itemId}/serve")]
-    [Authorize(Roles = "Expediter,Admin,Manager")]
+    [Authorize(Policy = "Permission:item.serve")]
     public async Task<IActionResult> ConfirmServedAsync(Guid id, Guid itemId, CancellationToken ct)
     {
         var result = await _orderService.ConfirmServedAsync(id, itemId, ct);
@@ -110,7 +110,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPost("{id}/items/{itemId}/remake")]
-    [Authorize(Roles = "Expediter,Admin,Manager")]
+    [Authorize(Policy = "Permission:item.remake")]
     public async Task<IActionResult> RequestRemakeAsync(
         Guid id,
         Guid itemId,
@@ -145,7 +145,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPatch("{id}/items/{itemId}/remake")]
-    [Authorize(Roles = "Expediter,Admin,Manager")]
+    [Authorize(Policy = "Permission:item.remake")]
     public async Task<IActionResult> RemakeOrderItemAsync(
         Guid id,
         Guid itemId,
@@ -180,7 +180,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpGet("table/{tableId}")]
-    [Authorize(Roles = "Waitstaff,Expediter,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.read")]
     public async Task<IActionResult> GetActiveOrderByTableAsync(Guid tableId, CancellationToken ct)
     {
         var result = await _orderService.GetActiveOrderByTableAsync(tableId, ct);
@@ -190,7 +190,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpGet("{id}")]
-    [Authorize(Roles = "Waitstaff,Expediter,Cashier,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.read")]
     public async Task<IActionResult> GetOrderDetailsAsync(Guid id, CancellationToken ct)
     {
         var result = await _orderService.GetOrderDetailsAsync(id, ct);
@@ -198,7 +198,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpDelete("{id}/items/{itemId}")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.update")]
     public async Task<IActionResult> CancelOrderItemDeleteAsync(Guid id, Guid itemId, CancellationToken ct)
     {
         var result = await _orderService.CancelOrderItemAsync(id, itemId, null, ct);
@@ -206,7 +206,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpPatch("{id}/items/{itemId}/cancel")]
-    [Authorize(Roles = "Waitstaff,Admin,Manager")]
+    [Authorize(Policy = "Permission:order.update")]
     public async Task<IActionResult> CancelOrderItemPatchAsync(
         Guid id,
         Guid itemId,
@@ -226,7 +226,7 @@ public class OrderController : ApiControllerBase
     }
 
     [HttpGet("pass/history")]
-    [Authorize(Roles = "Expediter,Admin,Manager")]
+    [Authorize(Policy = "Permission:pass.read")]
     public async Task<IActionResult> GetPassHistoryAsync([FromQuery] string? tableNumber = null, CancellationToken ct = default)
     {
         var result = await _orderService.GetPassHistoryAsync(tableNumber, ct);

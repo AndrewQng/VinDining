@@ -5,7 +5,7 @@ namespace API.Controllers;
 
 [Route("api/admin/staff")]
 [Route("api/manager/staff")]
-[Authorize(Roles = "Admin,Manager")]
+[Authorize(Policy = "Permission:staff.manage")]
 public class AdminStaffController : ApiControllerBase
 {
     private readonly IStaffService _staffService;
