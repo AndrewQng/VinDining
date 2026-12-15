@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { CreditCard, QrCode, ShieldCheck } from 'lucide-react'
+import QRCode from 'qrcode'
 import { Button, Card, Input, Money, PageHeader, Skeleton } from '@/components/ui'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { cn } from '@/lib/utils'
+import { buildVietQrPayload, DEFAULT_VIETQR_MERCHANT } from '@/lib/vietqr'
 import { reservationApi } from '@/services/api'
 import type { ApiErrorResponse, DepositPaymentMethod } from '@/types'
 import { loadBookingDraft, saveBookingDraft } from './bookingState'
@@ -27,6 +29,7 @@ export function VnPayMockPage() {
   )
   const [phoneError, setPhoneError] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
 
   const {
     data: reservation,
@@ -112,6 +115,39 @@ export function VnPayMockPage() {
       navigate('/dat-ban', { replace: true })
     },
   })
+
+  const depositAmount = reservation?.deposit?.amount ?? 0
+  const vietQrPayload = useMemo(() => {
+    if (!reservation) return ''
+    return buildVietQrPayload({
+      bankBin: DEFAULT_VIETQR_MERCHANT.bankBin,
+      accountNumber: DEFAULT_VIETQR_MERCHANT.accountNumber,
+      amount: depositAmount,
+      description: reservation.bookingCode,
+    })
+  }, [reservation, depositAmount])
+
+  useEffect(() => {
+    if (method !== 'VietQR' || !vietQrPayload) {
+      setQrDataUrl(null)
+      return
+    }
+    let cancelled = false
+    void QRCode.toDataURL(vietQrPayload, {
+      width: 220,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [method, vietQrPayload])
 
   if (!ownerPhone || (isError && !reservation)) {
     return (
@@ -228,14 +264,36 @@ export function VnPayMockPage() {
         </div>
 
         {method === 'VietQR' ? (
-          <div className="p-6 rounded-xl bg-card border border-line flex flex-col items-center gap-2 text-center">
-            <div className="w-36 h-36 rounded-xl border-2 border-dashed border-primary/60 flex flex-col items-center justify-center gap-1 bg-surface">
-              <QrCode className="w-16 h-16 text-accent" aria-hidden="true" />
-              <span className="text-[11px] font-medium text-ink-muted">
-                {reservation.bookingCode}
-              </span>
+          <div className="p-5 rounded-xl bg-card border border-line flex flex-col items-center gap-3 text-center">
+            {qrDataUrl ? (
+              <div className="p-2.5 rounded-xl bg-white shadow-sm">
+                <img
+                  src={qrDataUrl}
+                  alt={`Mã VietQR đặt cọc ${reservation.bookingCode}`}
+                  className="w-48 h-48 block"
+                />
+              </div>
+            ) : (
+              <div className="w-48 h-48 rounded-xl border-2 border-dashed border-primary/60 flex flex-col items-center justify-center gap-1 bg-surface">
+                <QrCode className="w-16 h-16 text-accent" aria-hidden="true" />
+                <span className="text-[11px] font-medium text-ink-muted">
+                  {reservation.bookingCode}
+                </span>
+              </div>
+            )}
+            <div className="text-xs text-ink-muted space-y-0.5">
+              <p className="font-medium text-ink">
+                {DEFAULT_VIETQR_MERCHANT.bankName} ·{' '}
+                {DEFAULT_VIETQR_MERCHANT.accountNumber}
+              </p>
+              <p>{DEFAULT_VIETQR_MERCHANT.accountName}</p>
+              <p>
+                Nội dung CK:{' '}
+                <span className="font-mono text-accent">
+                  {reservation.bookingCode}
+                </span>
+              </p>
             </div>
-            <p className="text-xs text-ink-muted">Quét mã để cọc (mô phỏng)</p>
           </div>
         ) : (
           <div className="p-4 rounded-xl bg-card border border-line text-xs text-ink-muted space-y-1">

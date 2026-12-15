@@ -28,6 +28,7 @@ import {
   isHoldExpired,
   TABLE_ZONE_LABELS,
 } from '@/domain'
+import { buildVietQrPayload, DEFAULT_VIETQR_MERCHANT } from '@/lib/vietqr'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { cn } from '@/lib/utils'
 import { menuApi, reservationApi } from '@/services/api'
@@ -124,12 +125,15 @@ export function BookingPage() {
       return
     }
     let active = true
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'
-    const payload = `${origin}/thanh-toan/vnpay/${encodeURIComponent(holdBookingCode)}`
+    const payload = buildVietQrPayload({
+      bankBin: DEFAULT_VIETQR_MERCHANT.bankBin,
+      accountNumber: DEFAULT_VIETQR_MERCHANT.accountNumber,
+      amount: holdDepositAmount,
+      description: holdBookingCode,
+    })
     void QRCode.toDataURL(payload, {
-      width: 176,
-      margin: 1,
+      width: 220,
+      margin: 2,
       errorCorrectionLevel: 'M',
       color: {
         dark: '#111827',
@@ -622,7 +626,15 @@ export function BookingPage() {
                     <div className="space-y-2.5 text-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-ink-muted">Đơn vị thụ hưởng</span>
-                        <span className="font-semibold text-ink">NHÀ HÀNG VINDINING</span>
+                        <span className="font-semibold text-ink">
+                          {DEFAULT_VIETQR_MERCHANT.accountName}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-muted">Ngân hàng · STK</span>
+                        <span className="font-mono text-xs font-medium text-ink">
+                          {DEFAULT_VIETQR_MERCHANT.bankName} · {DEFAULT_VIETQR_MERCHANT.accountNumber}
+                        </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-ink-muted">Số tiền đặt cọc</span>

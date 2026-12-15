@@ -37,6 +37,8 @@ services:
       VNPAY_HASH_SECRET: "${VNPAY_HASH_SECRET:-}"
       VNPAY_BASE_URL: "${VNPAY_BASE_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}"
       VNPAY_RETURN_URL: "${VNPAY_RETURN_URL:-http://localhost:3000/reservations/payment-result}"
+      VIETQR_CLIENT_USERNAME: "${VIETQR_CLIENT_USERNAME:-vindining_vqr}"
+      VIETQR_CLIENT_PASSWORD: "${VIETQR_CLIENT_PASSWORD:-VinDiningVqr@2026}"
     depends_on:
       db:
         condition: service_healthy
