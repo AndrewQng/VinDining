@@ -77,7 +77,7 @@ npx newman run tests/api/postman/VinDining.postman_collection.json -e tests/api/
 k6 run tests/api/k6/load-test.js
 ```
 
-- **CI/CD (`.github/workflows/ci-cd.yml`)**: Runs Backend CI + Frontend CI on push/PR to `main`, and publishes Docker images to GHCR (`ghcr.io/andrewqng/vindining-backend`, `ghcr.io/andrewqng/vindining-frontend`) on push to `main`.
+- **CI/CD (`.github/workflows/ci-cd.yml`)**: Runs Backend CI + Frontend CI on push/PR to `main`, publishes Docker images to GHCR (`ghcr.io/andrewqng/vindining-backend`, `ghcr.io/andrewqng/vindining-frontend`), and deploys automatically via SSH (`cd-deploy` + `docker-compose.prod.yml`) to `/opt/vindining` on the VPS (`http://103.75.185.94:3000`).
 - **RBAC SQL Server check (`.github/workflows/rbac-migration.yml`)**: Runs on PRs touching `backend/src/API/Data/**` via Windows LocalDB (2 startups, 24 permissions / 48 grants).
 - **Demo accounts** (password `VinDining@2026`): `long.dh` (Admin), `mai.tt` (Waitstaff), `quan.lm` (Expediter), `ha.pt` (Cashier).
 

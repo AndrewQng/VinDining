@@ -1,0 +1,28 @@
+services:
+  api:
+    image: ghcr.io/andrewqng/vindining-backend:${IMAGE_TAG:-latest}
+    container_name: vindining-api
+    ports:
+      - "${API_PORT:-5159}:8080"
+    env_file:
+      - .env
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+    restart: unless-stopped
+    networks:
+      - vindining_net
+
+  web:
+    image: ghcr.io/andrewqng/vindining-frontend:${IMAGE_TAG:-latest}
+    container_name: vindining-web
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - vindining_net
+
+networks:
+  vindining_net:
+    driver: bridge

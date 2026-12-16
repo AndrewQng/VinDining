@@ -62,6 +62,6 @@ docker compose down -v   # Dừng và xóa volume dữ liệu
 ## CI/CD
 
 - **CI (`.github/workflows/ci-cd.yml`)**: Tự động chạy trên `push` / `pull_request` vào `main` — kiểm tra Backend (`dotnet build`, `dotnet test` + coverage) và Frontend (`lint`, `tsc -b`, `npm test`, `npm run build`).
-- **CD**: Khi merge vào `main`, tự động build và push Docker image lên GHCR (`ghcr.io/andrewqng/vindining-backend`, `ghcr.io/andrewqng/vindining-frontend`).
+- **CD**: Khi merge vào `main`, tự động build và push Docker image lên GHCR (`ghcr.io/andrewqng/vindining-backend`, `ghcr.io/andrewqng/vindining-frontend`), sau đó tự động SSH triển khai `docker-compose.prod.yml` lên VPS (`http://103.75.185.94:3000`).
 - **RBAC Migration Check (`.github/workflows/rbac-migration.yml`)**: Kiểm tra migration với SQL Server LocalDB khi thay đổi `backend/src/API/Data/**`.
 - Chi tiết cấu hình nhánh `main` và Docker Hub xem tại [docs/ci-cd-guide.md](docs/ci-cd-guide.md).

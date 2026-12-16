@@ -17,6 +17,10 @@ push / pull_request (main) / workflow_dispatch
            CD Docker Publish (GHCR)
               ├─ ghcr.io/andrewqng/vindining-backend:latest & sha-<short>
               └─ ghcr.io/andrewqng/vindining-frontend:latest & sha-<short>
+                 │
+                 ▼ (needs: [cd-docker], chỉ chạy khi push vào main)
+           CD Deploy to VPS (SSH -> /opt/vindining)
+              └─ scp docker-compose.prod.yml -> docker compose pull & up -d -> healthcheck /api/health
 ```
 
 - Hai job CI chạy song song để rút ngắn thời gian phản hồi trên mỗi Pull Request.
@@ -39,7 +43,21 @@ Nếu muốn đẩy image sang Docker Hub thay cho GHCR:
 2. Trong job `cd-docker` của `.github/workflows/ci-cd.yml`, bỏ `registry: ghcr.io` ở bước `docker/login-action@v3` và thay `username`/`password` bằng `secrets.DOCKERHUB_USERNAME` và `secrets.DOCKERHUB_TOKEN`.
 3. Đổi `images:` trong 2 bước `docker/metadata-action@v5` sang `${{ secrets.DOCKERHUB_USERNAME }}/vindining-backend` và `${{ secrets.DOCKERHUB_USERNAME }}/vindining-frontend`.
 
-## 3. Hướng dẫn bật Branch Protection Rule trên nhánh `main` (HITL)
+## 3. Triển khai tự động lên VPS (`cd-deploy`)
+
+Job `cd-deploy` chạy tự động sau khi `cd-docker` đẩy image mới lên GHCR:
+
+- **Repository Secrets bắt buộc** (**Settings → Secrets and variables → Actions**):
+  - `DEPLOY_HOST`: địa chỉ IP/hostname VPS (`103.75.185.94`)
+  - `DEPLOY_PORT`: cổng SSH (`24700`)
+  - `DEPLOY_USER`: tài khoản SSH (`root`)
+  - `DEPLOY_SSH_KEY`: private key SSH (ed25519) khớp với public key trong `~/.ssh/authorized_keys` trên VPS
+- **Cấu hình trên VPS (`/opt/vindining`)**:
+  - `docker-compose.prod.yml` được đồng bộ tự động từ repository (chạy `vindining-api` và `vindining-web` từ GHCR, kết nối SQL Server từ xa qua `DB_CONNECTION_STRING` trong `.env` để tiết kiệm RAM trên VPS).
+  - `/opt/vindining/.env` lưu bí mật chạy production (`chmod 600`, không commit lên Git).
+  - Cổng phục vụ mặc định: Web + API/SignalR proxy tại `http://103.75.185.94:3000`, Swagger/API trực tiếp tại `http://103.75.185.94:5159`.
+
+## 4. Hướng dẫn bật Branch Protection Rule trên nhánh `main` (HITL)
 
 Tài khoản cộng tác viên chỉ có quyền ghi mã nguồn, nên chủ repository (`AndrewQng`) thực hiện thao tác một lần trên GitHub:
 
