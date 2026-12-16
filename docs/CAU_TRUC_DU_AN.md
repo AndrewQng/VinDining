@@ -17,7 +17,10 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `backend/` — Chứa solution `Restaurant.sln`, project Web API chính (`backend/src/API/`) và project kiểm thử (`backend/tests/UnitTests/`); phục vụ RESTful API tại `http://localhost:5159/api` và SignalR tại `http://localhost:5159/hubs` cho `frontend/` và `mobile/`.
 - `frontend/` — Ứng dụng React 19 SPA (TypeScript, Vite 8, Tailwind CSS v4, TanStack Query v5, Zustand v5); gọi HTTP và WebSocket tới `backend/`, đồng thời xuất bản build tĩnh `frontend/dist` cho `mobile/`.
 - `mobile/` — Dự án Capacitor đóng gói giao diện React thành ứng dụng Android Hybrid (`.apk`); đọc gói build từ `../frontend/dist` và kết nối về `backend/`.
-- `docs/` — Chứa tài liệu kiến trúc (`FRONTEND_ARCHITECTURE.md`, `CONCURRENCY_AND_LOCKING.md`, `CAU_TRUC_DU_AN_DEMO.md`), đặc tả API (`api.md`, `controllers.md`), ADR (`docs/adr/`) và sơ đồ (`docs/Diagram/`).
+- `docs/` — Chứa tài liệu kiến trúc (`FRONTEND_ARCHITECTURE.md`, `CAU_TRUC_DU_AN.md`), đặc tả API (`api.md`, `controllers.md`), phân quyền & nghiệp vụ (`rbac-permissions.md`, `reservation-business-analysis.md`), đặc tả test case (`TEST_CASES.md`), hướng dẫn CI/CD (`ci-cd-guide.md`), prototype Figma (`docs/prototype/`), ADR (`docs/adr/`) và sơ đồ (`docs/Diagram/`).
+- `AGENTS.md` (với `CLAUDE.md` và `.agents/AGENTS.md` trỏ về cùng một nguồn) — Bản tóm tắt tổng thể dự án, bất biến nghiệp vụ, lệnh chạy/test và quy trình AI (Context-first, Figma MCP, Test-Case-First) giúp các coding agent cục bộ không phải đọc lại toàn bộ mã nguồn mỗi lượt.
+- `docker-compose.yml` và `.github/workflows/` — Đóng gói Docker (SQL Server + API + Frontend) và pipeline GitHub Actions (`ci-cd.yml` kiểm tra BE/FE + đẩy image GHCR; `rbac-migration.yml` kiểm tra migration RBAC trên SQL Server LocalDB).
+- `tests/api/` — Bộ kiểm thử API Postman/Newman (7 nhóm, 28 requests) và script đo tải k6 (`load-test.js`, đỉnh 30 VUs).
 - `demo.md` — Kịch bản thuyết trình và demo trực tiếp 10–15 phút trên SQL Server thật, dẫn chiếu theo đúng các route của `frontend/` và `backend/`.
 - `CONTEXT.md` — Định nghĩa ngôn ngữ nghiệp vụ thống nhất (Guest, Reservation, Deposit, Table, MenuItem, Order, Invoice, Staff) làm chuẩn đặt tên cho `Models/Entities`, `DTOs` (Backend) và `types/`, `domain/` (Frontend).
 - `package.json` — Chứa các script chạy nhanh ở thư mục gốc (`npm run dev`, `build`, `lint`, `typecheck`), ủy quyền thực thi xuống `frontend/package.json`.
@@ -38,8 +41,8 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 ### 3.2. Thư mục `backend/src/API/Data/` (Truy cập CSDL, Cấu hình EF Core & Seed)
 
 - `IApplicationDbContext.cs` — Interface khai báo 13 `DbSet<T>` và `SaveChangesAsync`, được inject vào tất cả các class trong `Services/` để tách biệt logic nghiệp vụ khỏi lớp `DbContext` cụ thể.
-- `ApplicationDbContext.cs` — Kế thừa `IdentityDbContext<ApplicationUser, ApplicationRole, Guid>` và hiện thực hóa `IApplicationDbContext`: quản lý 13 bảng nghiệp vụ, tự nạp 14 file cấu hình Fluent API trong `Data/Configurations/`, chuẩn hóa mọi trường `DateTime` về UTC và tự động gán `CreatedAt` cho các thực thể `IHasCreatedAt`.
-- `DatabaseSeeder.cs` — Tự động chạy `Database.MigrateAsync()` khi khởi động và seed dữ liệu nền vào SQL Server gồm 4 tài khoản nhân viên (`mai.tt`, `quan.lm`, `ha.pt`, `long.dh` dùng mật khẩu `VinDining@2026`), 4 danh mục (`Categories`), 9 món ăn (`MenuItems`), 4 thực đơn Set Menu (`TastingMenus` + `TastingMenuItems`), và 15 bàn (`Tables` ở trạng thái `Available`); được gọi từ `Program.cs` và kiểm thử bởi `DatabaseSeederTests.cs`.
+- `ApplicationDbContext.cs` — Kế thừa `IdentityDbContext<ApplicationUser, ApplicationRole, Guid>` và hiện thực hóa `IApplicationDbContext`: quản lý toàn bộ bảng nghiệp vụ và phân quyền (`Permissions`, `RolePermissions`, `ReservationTables`), tự nạp 17 file cấu hình Fluent API trong `Data/Configurations/`, chuẩn hóa mọi trường `DateTime` về UTC và tự động gán `CreatedAt` cho các thực thể `IHasCreatedAt`.
+- `DatabaseSeeder.cs` — Tự động chạy `Database.MigrateAsync()` khi khởi động và seed dữ liệu nền vào SQL Server gồm 4 tài khoản nhân viên (`mai.tt`, `quan.lm`, `ha.pt`, `long.dh` dùng mật khẩu `VinDining@2026`), catalog 24 quyền RBAC + 48 liên kết quyền mặc định cho 4 vai trò, 4 danh mục (`Categories`), 9 món ăn (`MenuItems`), 4 thực đơn Set Menu (`TastingMenus` + `TastingMenuItems`), và 15 bàn (`Tables` ở trạng thái `Available`); được gọi từ `Program.cs` và kiểm thử bởi `DatabaseSeederTests.cs`.
 - `Configurations/ApplicationUserConfiguration.cs` — Cấu hình bảng tài khoản Identity liên kết với `ApplicationDbContext`.
 - `Configurations/CategoryConfiguration.cs` — Cấu hình khóa chính, độ dài tên và thứ tự hiển thị cho thực thể `Category`, liên kết `1-N` với `MenuItem`.
 - `Configurations/DepositConfiguration.cs` — Cấu hình bảng `Deposits` với kiểu tiền tệ `decimal(18,2)` và quan hệ `1-1` với `Reservation`.
@@ -53,11 +56,12 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `Configurations/StaffConfiguration.cs` — Cấu hình bảng `Staffs`, chỉ mục duy nhất cho `Username`/`Email`, các trường khóa đăng nhập (`FailedLoginAttempts`, `LockedUntil`).
 - `Configurations/TableConfiguration.cs` — Cấu hình bảng `Tables`, chỉ mục duy nhất cho `TableNumber` và `QrCode`, tọa độ `PosX`/`PosY`, concurrency token.
 - `Configurations/TastingMenuConfiguration.cs` và `TastingMenuItemConfiguration.cs` — Cấu hình bảng Set Menu (`TastingMenus`) và bảng chi tiết món trong Set Menu (`TastingMenuItems`) nối với `MenuItem`.
-- `Migrations/*.cs` (8 bản migration + `ApplicationDbContextModelSnapshot.cs`) — Lưu lịch sử tiến hóa schema SQL Server từ `InitialCreate` đến `AddReservationPreOrderedTastingMenu`, được EF Core thực thi khi nâng cấp CSDL.
+- `Configurations/PermissionConfiguration.cs`, `RolePermissionConfiguration.cs` và `ReservationTableConfiguration.cs` — Cấu hình catalog quyền RBAC (`Permissions`, `RolePermissions`) và bảng trung gian đặt nhiều bàn (`ReservationTables`).
+- `Migrations/*.cs` (11 bản migration + `ApplicationDbContextModelSnapshot.cs`) — Lưu lịch sử tiến hóa schema SQL Server từ `InitialCreate` đến `AddReservationTablesForMultiTableBooking` và `AddRbacPermissions`, được EF Core thực thi khi nâng cấp CSDL.
 
 ### 3.3. Thư mục `backend/src/API/Models/` (Thực thể, Enum, Identity & Dùng chung)
 
-#### `Models/Entities/` (13 thực thể CSDL)
+#### `Models/Entities/` (15 file thực thể & giá trị tính toán)
 - `Staff.cs` — Lưu thông tin nhân sự nội bộ (`FullName`, `Username`, `Email`, `PhoneNumber`, `PasswordHash`, `Role`, `IsActive`, `FailedLoginAttempts`, `LockedUntil`), liên kết với `Order`, `OrderItem`, `Invoice` và được sử dụng bởi `AuthService`, `StaffService`.
 - `Guest.cs` — Lưu thông tin khách đặt bàn (`FullName`, `PhoneNumber`, `Email`), liên kết `1-N` với `Reservation` và được sử dụng bởi `ReservationService`.
 - `Table.cs` — Lưu thông tin bàn ăn (`TableNumber`, `Capacity`, `Zone`, `Status`, `QrCode`, `PosX`, `PosY`, `CurrentGuestCount`, `CheckoutRequestedAt`, `IsActive`), liên kết với `Reservation`, `Order` và được xử lý trong `TableService`, `AdminTableService`, `ReservationService`, `OrderService`, `InvoiceService`.
@@ -71,6 +75,8 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `OrderItem.cs` — Lưu từng món đã gọi trong đơn (`OrderId`, `MenuItemId`, `TastingMenuId`, `CourseType`, `Quantity`, `UnitPrice`, `Status`, `Note`, `IsPriority`, `IsRush`, `FiredAt`, `ServedAt`, `ServedById`), được điều phối bởi `OrderService` và quét SLA bởi `OrderSlaMonitorWorker`.
 - `Invoice.cs` — Lưu hóa đơn quyết toán (`OrderId`, `SettleById`, `Subtotal`, `ServiceCharge`, `VatAmount`, `DeductedDeposit`, `TotalAmount`, `AmountDue`, `PaymentMethod`, `IsPaid`, `PaidAt`, `SurveyToken`, `SurveySentAt`), liên kết với `Order`, `Staff` và dùng bởi `InvoiceService`, `ReportService`, `FeedbackService`, `DiningSurveyWorker`.
 - `Feedback.cs` — Lưu đánh giá sau bữa ăn (`ReservationId`, `OverallRating`, `FoodRating`, `ServiceRating`, `AmbianceRating`, `Comment`), liên kết với `Reservation` và dùng bởi `FeedbackService`.
+- `ReservationTable.cs` — Thực thể trung gian nối `Reservation` với nhiều `Table` trong cùng phân khu (`IsPrimary` đánh dấu bàn chính).
+- `InvoiceAmounts.cs` — Giá trị tính toán thuần cho tạm tính, phí dịch vụ 5%, VAT 10%, cấn trừ cọc và quy tắc chặn `MAX(0, Total - Deposit)`.
 
 #### `Models/Enums/` (9 file Enum)
 - `CourseType.cs`, `DepositStatus.cs`, `OrderItemStatus.cs`, `OrderStatus.cs`, `PaymentMethod.cs`, `ReservationStatus.cs`, `StaffRole.cs`, `TableStatus.cs`, `TableZone.cs` — Định nghĩa tập giá trị trạng thái/phân loại cho toàn bộ Entities và DTOs, được `VinDiningEnumJsonConverter` trong `Program.cs` chuyển đổi hai chiều sang chuỗi JSON khớp với `frontend/src/types/`.
@@ -79,7 +85,7 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `BaseEntity.cs`, `IHasCreatedAt.cs`, `IDomainEvent.cs` — Lớp cơ sở cung cấp `Id (Guid)` và `CreatedAt (DateTime)` cho tất cả các thực thể trong `Models/Entities/`.
 - `ApiResponse.cs` — Cấu trúc JSON trả về thống nhất (`success`, `statusCode`, `message`, `data`, `timestamp`) dùng bởi `ApiControllerBase.cs` và được `frontend/src/services/api/client.ts` tự động bóc vỏ.
 - `Result.cs`, `DomainExceptions.cs` (`ConflictException`, `ForbiddenException`), `ValidationException.cs` — Các lớp kết quả và ngoại lệ nghiệp vụ, được ném từ `Services/` và được `GlobalExceptionMiddleware.cs` bắt để trả về HTTP status code tương ứng.
-- `ApplicationUser.cs` và `ApplicationRole.cs` — Các lớp người dùng và vai trò của ASP.NET Core Identity gắn với `ApplicationDbContext`.
+- `ApplicationUser.cs`, `ApplicationRole.cs`, `Permission.cs` và `RolePermission.cs` — Các thực thể Identity và phân quyền động RBAC (24 quyền / 4 vai trò) gắn với `ApplicationDbContext`.
 
 ### 3.4. Thư mục `backend/src/API/DTOs/` (Hợp đồng dữ liệu Request/Response)
 
@@ -113,6 +119,7 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `ReportController.cs` — Cung cấp dữ liệu báo cáo doanh thu, phương thức thanh toán và món bán chạy; gọi `IReportService` và nhận request từ `ManagerReportsPage`.
 - `HealthController.cs` — Cung cấp `GET /api/health` kiểm tra trạng thái hoạt động của API và kết nối SQL Server.
 - `TestingController.cs` — Cung cấp endpoint hỗ trợ kiểm thử tự động trong môi trường Development/Testing.
+- `VietQrCallbackController.cs` — Cung cấp các endpoint tích hợp callback VietQR (`POST /vqr/api/token_generate`, `/vqr/bank/api/test/transaction-callback`, `/vqr/bank/api/transaction-callback`) xác nhận thanh toán cọc tự động.
 
 ### 3.6. Thư mục `backend/src/API/Services/` & `Services/Interfaces/` (Xử lý Nghiệp vụ)
 
@@ -121,6 +128,7 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `AuthService.cs` — Kiểm tra mật khẩu băm (`IPasswordHasher<Staff>`), tăng bộ đếm khi sai mật khẩu, khóa tài khoản 15 phút khi sai 5 lần liên tiếp (`423 Locked`) và gọi `IJwtTokenService` cấp token; liên kết với `ApplicationDbContext` và `AuthController`.
 - `JwtTokenService.cs` — Ký và phát hành chuỗi JWT Bearer chứa `Id`, `Username`, `Role` dựa trên khóa `JWT_SECRET`; được gọi bởi `AuthService`.
 - `CurrentUserService.cs` — Trích xuất `StaffId`, `Username`, `Role` từ `IHttpContextAccessor`; được dùng bởi `OrderService`, `InvoiceService`, `RefundService`, `StaffService`.
+- `PermissionService.cs` và `Authorization/PermissionAuthorization.cs` — Nạp và kiểm tra catalog 24 quyền RBAC theo vai trò trong CSDL (cache theo phạm vi từng HTTP request), chuẩn hóa bí danh `Manager` về `Admin` và thực thi `[Authorize(Policy = "Permission:<code>")]` trên toàn bộ Controllers.
 - `ReservationService.cs` — Xử lý toàn bộ nghiệp vụ đặt bàn: kiểm tra xung đột khung giờ 120 phút, tính tiền cọc (`500.000đ/khách` hoặc `30%` giá Set Menu), chuyển bàn sang `LockedForPayment` giữ chỗ 17 phút, xác nhận thanh toán cọc qua IPN, tra cứu và hủy đơn (trước 4 giờ hoàn cọc, sát giờ chuyển yêu cầu sang Manager); liên kết với `ITableConcurrencyLock`, `IPaymentGateway`, `ITableNotifier`, `ApplicationDbContext`.
 - `ReservationGuestStatus.cs` — Chứa các hàm chuẩn hóa lý do hủy đơn, đánh dấu hết hạn giữ chỗ và suy luận trạng thái hiển thị cho khách; được gọi bởi `ReservationService`, `ExpiredReservationLockService`, `RefundService`, `TableService`.
 - `VnPayPaymentGateway.cs` và `MockPaymentGateway.cs` — Hiện thực hóa `IPaymentGateway` để sinh đường dẫn thanh toán cọc và kiểm tra chữ ký giao dịch VNPAY; được inject vào `ReservationService`.
@@ -148,16 +156,15 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `Workers/DiningSurveyWorker.cs` — Dịch vụ chạy nền kiểm tra các hóa đơn đã thanh toán để sinh `SurveyToken` khảo sát sau bữa ăn.
 - `Middlewares/GlobalExceptionMiddleware.cs` — Middleware chặn ở đầu HTTP pipeline trong `Program.cs`, bắt mọi ngoại lệ từ Controllers/Services (bao gồm `ConflictException` và `DbUpdateConcurrencyException`) để trả về JSON lỗi chuẩn hóa.
 
-### 3.8. Thư mục `backend/tests/UnitTests/` (9 file kiểm thử xUnit)
+### 3.8. Thư mục `backend/tests/UnitTests/` (20 file kiểm thử xUnit — 150 tests)
 
-- `AuthServiceTests.cs` — Kiểm thử đăng nhập, sai mật khẩu và khóa tài khoản tạm thời trong `AuthService`.
-- `DatabaseSeederTests.cs` — Kiểm thử `DatabaseSeeder.SeedAsync` chỉ tạo dữ liệu nền (15 bàn `Available`, 9 món, 4 Set Menu, 4 nhân viên, 0 đơn mẫu).
-- `DbContextCrudTests.cs` và `DbContextModelTests.cs` — Kiểm thử cấu hình bảng, ràng buộc khóa ngoại và thao tác CRUD trên `ApplicationDbContext`.
-- `DomainEntityTests.cs` — Kiểm thử khởi tạo các thực thể trong `Models/Entities/`.
-- `GlobalExceptionMiddlewareTests.cs` — Kiểm thử `GlobalExceptionMiddleware` chuyển đổi đúng mã HTTP cho từng loại lỗi.
-- `ReservationAndPaymentTests.cs` — Kiểm thử luồng đặt bàn, khóa đồng thời `TableConcurrencyLock`, thanh toán VNPAY IPN, hủy đặt bàn và nhả khóa quá hạn.
-- `OperationsOrderAndBillingTests.cs` — Kiểm thử luồng check-in, tạo Order, Course Firing, làm lại món, xác nhận ra món và tính hóa đơn cấn trừ cọc.
-- `ClosedLoopIntegrationTests.cs` — Kiểm thử tích hợp khép kín toàn bộ quy trình từ đặt bàn đến quyết toán hóa đơn và báo cáo.
+Chi tiết test case nghiệp vụ đối chiếu xem tại [docs/TEST_CASES.md](TEST_CASES.md) và [backend/tests/UnitTests/README.md](../backend/tests/UnitTests/README.md).
+
+- `AuthServiceTests.cs` và `StaffStatusTests.cs` — Kiểm thử đăng nhập JWT, khóa tài khoản tạm thời, chặn fallback `JWT_SECRET` production và chặn quản lý tự khóa chính mình.
+- `PermissionServiceUnitTests.cs`, `PermissionAuthorizationTests.cs`, `TableControllerProjectionTests.cs` và 5 bộ `Rbac/*IntegrationTests.cs` (dùng `RbacWebApplicationFactory.cs`) — Kiểm thử ma trận 24 quyền RBAC, thu hồi quyền động, bảo toàn sau reseed và ẩn thông tin nhạy cảm với khách ẩn danh.
+- `DatabaseSeederTests.cs`, `DbContextCrudTests.cs`, `DbContextModelTests.cs`, `DomainEntityTests.cs`, `GlobalExceptionMiddlewareTests.cs` — Kiểm thử schema EF Core, seed dữ liệu nền, thực thể và ánh xạ ngoại lệ HTTP chuẩn hóa.
+- `ReservationAndPaymentTests.cs` và `ReservationControllerTests.cs` — Kiểm thử đặt bàn tiêu chuẩn/Set Menu, đặt nhiều bàn cùng khu, khóa đồng thời `TableConcurrencyLock`, VNPAY IPN/callback, xác minh SĐT chủ đơn, hủy 4 giờ và nhả khóa quá hạn 17 phút.
+- `OperationsOrderAndBillingTests.cs`, `InvoiceAmountsTests.cs` và `ClosedLoopIntegrationTests.cs` — Kiểm thử check-in, tạo Order, Course Firing, làm lại món, xác nhận ra món, QR E-Menu, tính hóa đơn `MAX(0, Total - Deposit)` và vòng đời khép kín HTTP.
 
 ---
 
@@ -194,7 +201,7 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `loginLock.ts` — Chứa hàm định dạng thông báo khóa tài khoản tạm thời; liên kết với `LoginPage.tsx`.
 - `manager.ts` và `reports.ts` — Chứa hàm kiểm tra quyền thao tác tài khoản nhân sự và tổng hợp dữ liệu báo cáo doanh thu; liên kết với `ManagerStaffPage.tsx`, `ManagerReportsPage.tsx`.
 - `datetime.ts`, `money.ts`, `phone.ts`, `labels.ts` — Chứa các hàm định dạng ngày giờ `UTC+7`, tiền tệ `VNĐ`, số điện thoại và bảng nhãn tiếng Việt cho mọi Enum; được sử dụng trên toàn bộ `pages/` và `components/`.
-- `domain.test.ts` — Bộ 28 unit tests kiểm chứng toàn bộ các hàm nghiệp vụ trong thư mục `domain/`.
+- `domain.test.ts` — Bộ unit test Vitest kiểm chứng toàn bộ các hàm nghiệp vụ trong thư mục `domain/` (tổng toàn frontend hiện có 4 file Vitest: `domain.test.ts`, `normalize.test.ts`, `guestRoomLayout.test.ts`, `vietqr.test.ts` với **47 tests**).
 
 ### 4.4. Thư mục `frontend/src/stores/` (Zustand Global State)
 
@@ -268,6 +275,7 @@ Tài liệu mô tả theo từng dòng toàn bộ cấu trúc thư mục, chức
 - `hooks/useDocumentTitle.ts` — Hook đổi tiêu đề tab trình duyệt theo từng trang.
 - `lib/utils.ts` — Chứa hàm `cn()` gộp class Tailwind CSS và `isStaffAppMode()` kiểm tra chế độ chạy app nhân sự.
 - `lib/bellSound.ts` — Phát âm thanh chuông báo bằng Web Audio API khi có thông báo mới cho nhân viên phục vụ.
+- `lib/vietqr.ts` và `lib/vietqr.test.ts` — Bộ sinh chuỗi VietQR offline theo chuẩn EMVCo / NAPAS 247 (CRC-16/CCITT-FALSE, khử dấu tiếng Việt) kèm unit test Vitest.
 - `types/*.ts` (13 files: `api.ts`, `auth.ts`, `feedback.ts`, `invoice.ts`, `menu.ts`, `order.ts`, `refund.ts`, `report.ts`, `reservation.ts`, `serviceRequest.ts`, `staff.ts`, `table.ts`, `index.ts`) — Khai báo toàn bộ kiểu dữ liệu TypeScript khớp với các DTO trong `backend/src/API/DTOs/`.
 - `frontend/e2e/*.spec.ts` (9 files: `guest.spec.ts`, `bookingPicker.spec.ts`, `bookingStability.spec.ts`, `waitstaff.spec.ts`, `passAndKds.spec.ts`, `cashier.spec.ts`, `manager.spec.ts`, `a11y.spec.ts`, `responsive.spec.ts`) — Các kịch bản kiểm thử tự động Playwright E2E theo từng phân hệ, kiểm tra trợ năng và hiển thị đa kích thước màn hình.
 
